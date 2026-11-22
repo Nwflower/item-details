@@ -181,8 +181,8 @@ internal static class TooltipTour
 
                 if (rt == null) { _failed++; continue; }
 
-                string name = GameRead.ItemDisplayName(el);
-                string caption = $"({_index + 1}/{_items.Count}) {(name.Length > 0 ? name : "?")} · Esc";
+                // 进度行只放序号与停止提示：物品名由 tooltip 本体的名称行显示，避免重复出现两次。
+                string caption = $"({_index + 1}/{_items.Count}) · Esc";
                 _current = WithCaption(rt, caption);
                 _shown++;
                 _shownAt = Time.unscaledTime;
