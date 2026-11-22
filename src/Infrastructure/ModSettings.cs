@@ -902,18 +902,26 @@ internal static class ModSettings
         private readonly string[] _canonical;
         private readonly Func<string>[] _labels;
         private ConfigEntry<string>? _entry;
+        private string? _cachedValue;
+        private string[]? _cachedChoices;
+        private int _cachedIndex;
 
         internal Choice(int defaultIndex, string[] canonical, Func<string>[] labels)
         {
             _default = defaultIndex;
             _canonical = canonical;
             _labels = labels;
+            _cachedIndex = defaultIndex;
         }
 
         internal bool Defined => _entry != null;
 
         internal void Define(ModConfig cfg, string key, string sectionEn, Func<string> label, Func<string> tip)
-            => _entry = cfg.Define(key, _canonical[_default], sectionEn, label, _canonical, tip);
+        {
+            _cachedValue = null;
+            _cachedChoices = null;
+            _entry = cfg.Define(key, _canonical[_default], sectionEn, label, _canonical, tip);
+        }
 
         internal int Index
         {
@@ -922,9 +930,17 @@ internal static class ModSettings
                 var entry = _entry;
                 if (entry == null) return _default;
                 string value = entry.Value;
-                int i = entry.Choices != null ? Array.IndexOf(entry.Choices, value) : -1;
+                string[]? choices = entry.Choices;
+                if (ReferenceEquals(value, _cachedValue) && ReferenceEquals(choices, _cachedChoices))
+                    return _cachedIndex;
+
+                int i = choices != null ? Array.IndexOf(choices, value) : -1;
                 if (i < 0) i = Array.IndexOf(_canonical, value);
-                return i >= 0 && i < _canonical.Length ? i : _default;
+                int resolved = i >= 0 && i < _canonical.Length ? i : _default;
+                _cachedValue = value;
+                _cachedChoices = choices;
+                _cachedIndex = resolved;
+                return resolved;
             }
         }
 

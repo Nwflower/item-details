@@ -117,27 +117,44 @@ internal static class ItemNameLabel
     internal sealed class ItemNameTicker : MonoBehaviour
     {
         private const float Interval = 0.2f;
+        private const float SliceInterval = 0.05f;
+        private const int SliceBudget = 16;
         private float _timer;
 
         private void Update()
         {
+            if (Tracked.Count == 0) return;
             _timer += Time.unscaledDeltaTime;
-            if (_timer < Interval) return;
+            bool sliced = Tracked.Count > SliceBudget;
+            if (_timer < (sliced ? SliceInterval : Interval)) return;
             _timer = 0f;
 #if ITEMDETAILS_DIAG
             long diagStarted = HotPathPerf.Start();
 #endif
-            try { ReapplyAll(); } catch { }
+            try { ReapplyBatch(sliced ? SliceBudget : int.MaxValue); } catch { }
 #if ITEMDETAILS_DIAG
             HotPathPerf.Stop(HotPathPerf.Slot.NameLabel, diagStarted);
 #endif
         }
     }
 
-    internal static void ReapplyAll()
+    private static int _reapplyCursor;
+
+    internal static void ReapplyAll() => ReapplyBatch(int.MaxValue);
+
+    /// <summary>按配额轮转补位：容器很多时摊到多帧，避免 0.2 秒周期性单帧尖峰。</summary>
+    private static void ReapplyBatch(int budget)
     {
-        for (int i = Tracked.Count - 1; i >= 0; i--)
+        int total = Tracked.Count;
+        if (total == 0) return;
+        int steps = Math.Min(total, budget);
+        if (_reapplyCursor >= total || _reapplyCursor < 0) _reapplyCursor = total - 1;
+
+        for (int processed = 0; processed < steps && Tracked.Count > 0; processed++)
         {
+            if (_reapplyCursor >= Tracked.Count || _reapplyCursor < 0) _reapplyCursor = Tracked.Count - 1;
+            int i = _reapplyCursor--;
+
             GameItemElement? element = null;
             try { Tracked[i].TryGetTarget(out element); } catch { }
             if (element == null)

@@ -49,20 +49,78 @@ internal static class ModuleStatEffects
 
     private static GameItem? _probe;
 
+    private readonly struct CacheKeyData : IEquatable<CacheKeyData>
+    {
+        internal readonly string Locale;
+        internal readonly int? Perf, Power, Quality, Drawn, Speed, Progress;
+        internal readonly string? State;
+        internal readonly int PurifierPurity;
+        internal readonly int? PurifierWater;
+
+        internal CacheKeyData(string locale, int? perf, int? power, int? quality, int? drawn,
+            int? speed, int? progress, string? state, int purifierPurity, int? purifierWater)
+        {
+            Locale = locale;
+            Perf = perf;
+            Power = power;
+            Quality = quality;
+            Drawn = drawn;
+            Speed = speed;
+            Progress = progress;
+            State = state;
+            PurifierPurity = purifierPurity;
+            PurifierWater = purifierWater;
+        }
+
+        public bool Equals(CacheKeyData other)
+            => Perf == other.Perf && Power == other.Power && Quality == other.Quality
+               && Drawn == other.Drawn && Speed == other.Speed && Progress == other.Progress
+               && PurifierPurity == other.PurifierPurity && PurifierWater == other.PurifierWater
+               && string.Equals(Locale, other.Locale, StringComparison.Ordinal)
+               && string.Equals(State, other.State, StringComparison.Ordinal);
+
+        public override bool Equals(object? obj) => obj is CacheKeyData other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                int h = StringComparer.Ordinal.GetHashCode(Locale ?? "");
+                h = (h * 397) ^ (Perf ?? int.MinValue);
+                h = (h * 397) ^ (Power ?? int.MinValue);
+                h = (h * 397) ^ (Quality ?? int.MinValue);
+                h = (h * 397) ^ (Drawn ?? int.MinValue);
+                h = (h * 397) ^ (Speed ?? int.MinValue);
+                h = (h * 397) ^ (Progress ?? int.MinValue);
+                h = (h * 397) ^ PurifierPurity;
+                h = (h * 397) ^ (PurifierWater ?? int.MinValue);
+                h = (h * 397) ^ (State != null ? StringComparer.Ordinal.GetHashCode(State) : 0);
+                return h;
+            }
+        }
+    }
+
     private sealed class Entry
     {
         internal GameItem Machine = null!;
-        internal string Key = "";
+        internal CacheKeyData Key;
         internal float At;
         internal readonly Dictionary<char, IReadOnlyList<(string Metric, double Delta)>> Changes = new();
         internal readonly Dictionary<char, string> Notes = new();
     }
 
     private static readonly List<Entry> Entries = new();
+    // 同一次 tooltip 构建里会为性能/效率/质量连调三次 Note：净水器水况按构建号复用一次。
+    private static int _waterKeyBuild = -1;
+    private static GameItem? _waterKeyMachine;
+    private static int _waterKeyPurity;
+    private static int? _waterKeyAmount;
 
     internal static void Stop()
     {
         Entries.Clear();
+        _waterKeyBuild = -1;
+        _waterKeyMachine = null;
         var probe = _probe;
         _probe = null;
         if (probe != null) { try { probe.Destroy(); } catch { } }
@@ -80,10 +138,14 @@ internal static class ModuleStatEffects
             // 显式第三方提供方优先且不走原版缓存；提供方完全拥有这个 ID 的注释语义。
             if (ThirdPartyProviders.TryMachineNote(machine, stat, out string injected)) return injected;
 
-            string key = CacheKey(machine);
+            var key = ReadCacheKey(machine);
             float now = UnityEngine.Time.unscaledTime;
-            var entry = Entries.Find(e => ReferenceEquals(e.Machine, machine));
-            if (entry == null || entry.Key != key || now - entry.At > CacheSeconds)
+            Entry? entry = null;
+            for (int i = Entries.Count - 1; i >= 0; i--)
+            {
+                if (ReferenceEquals(Entries[i].Machine, machine)) { entry = Entries[i]; break; }
+            }
+            if (entry == null || !entry.Key.Equals(key) || now - entry.At > CacheSeconds)
             {
                 if (entry == null)
                 {
@@ -107,12 +169,15 @@ internal static class ModuleStatEffects
         }
     }
 
-    private static string CacheKey(GameItem machine)
-        => string.Join("|", Loc.Code,
+    private static CacheKeyData ReadCacheKey(GameItem machine)
+    {
+        ReadPurifierWaterKey(machine, out int purifierPurity, out int? purifierWater);
+        return new CacheKeyData(Loc.Code,
             GameRead.TagInt(machine, PerfTag), GameRead.TagInt(machine, PowerTag),
             GameRead.TagInt(machine, QualityTag), GameRead.TagInt(machine, DrawnTag),
             GameRead.TagInt(machine, SpeedTag), GameRead.TagInt(machine, "MACHINE_PROGRESS_CURRENT_TAG"),
-            GameRead.TagString(machine, "MACHINE_STATE_TAG"), PurifierWaterKey(machine));
+            GameRead.TagString(machine, "MACHINE_STATE_TAG"), purifierPurity, purifierWater);
+    }
 
     // ---------------- 原版机器能力表 ----------------
 
@@ -522,12 +587,34 @@ internal static class ModuleStatEffects
     }
 
     /// <summary>今晚能净化多少取决于容器里的水，水变了要重算；其他机器不产生额外开销。</summary>
-    private static string PurifierWaterKey(GameItem machine)
+    private static void ReadPurifierWaterKey(GameItem machine, out int purity, out int? waterAmount)
     {
-        if (!string.Equals(machine.identifier, "water_purifier", StringComparison.Ordinal)) return "";
+        purity = int.MinValue;
+        waterAmount = null;
+        if (!string.Equals(machine.identifier, "water_purifier", StringComparison.Ordinal)) return;
+
+        bool building = TooltipPipeline.IsBuilding;
+        int buildId = TooltipPipeline.BuildId;
+        if (building && buildId == _waterKeyBuild && ReferenceEquals(machine, _waterKeyMachine))
+        {
+            purity = _waterKeyPurity;
+            waterAmount = _waterKeyAmount;
+            return;
+        }
+
         var water = PurifierWater(machine);
-        return water == null ? "" : WaterAdvice.SafePurity(water) + "/"
-            + GameRead.TagInt(water, Liquid.GetCurrentPartFromId("water"));
+        if (water != null)
+        {
+            purity = WaterAdvice.SafePurity(water);
+            waterAmount = GameRead.TagInt(water, Liquid.GetCurrentPartFromId("water"));
+        }
+        if (building)
+        {
+            _waterKeyBuild = buildId;
+            _waterKeyMachine = machine;
+            _waterKeyPurity = purity;
+            _waterKeyAmount = waterAmount;
+        }
     }
 
     /// <summary>净水器的性能决定今晚能净化多少：在探针上各模拟一次「当前」与「性能清零」，差值就是贡献。</summary>

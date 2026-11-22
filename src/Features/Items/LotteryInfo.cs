@@ -131,11 +131,11 @@ internal static class LotteryInfo
     {
         try
         {
-            var emporium = EmporiumEntry.Instance;
-            var owned = emporium?.GetAllOwnedItems();
+            var owned = OwnedInventorySnapshot.Get();
             if (owned == null) return "";
-            foreach (var other in owned)
+            for (int i = 0; i < owned.Count; i++)
             {
+                var other = owned[i];
                 if (other == null || ReferenceEquals(other, self)) continue;
                 if (!GameRead.IsTag(other, TicketTag)) continue;
                 if (GameRead.TagInt(other, EditionTag) != edition) continue;

@@ -27,6 +27,7 @@ internal static class ScannerInventory
 
     private static readonly List<GameItem> Found = new();
     private static float _at = -999f;
+    private static int _snapshotVersion = -1;
     private static bool _warned;
 
     internal static bool Has(string id) => Find(id) != null;
@@ -50,6 +51,7 @@ internal static class ScannerInventory
     {
         Found.Clear();
         _at = -999f;
+        _snapshotVersion = -1;
     }
 
     private static void Refresh()
@@ -58,16 +60,18 @@ internal static class ScannerInventory
         float now;
         try { now = Time.unscaledTime; } catch { return; }
         // 时钟回退（now < _at）按过期处理，不能当成刚扫过；与 TooltipValueMemo.Fresh 同一口径。
-        if (now >= _at && now - _at < CacheSeconds) return;
+        if (now >= _at && now - _at < CacheSeconds && _snapshotVersion == OwnedInventorySnapshot.Version) return;
         _at = now;
         Found.Clear();
         try
         {
-            var emporium = EmporiumEntry.Instance;
-            if (emporium == null) return;   // 主菜单 / 读档前
+            var owned = OwnedInventorySnapshot.Get();
+            _snapshotVersion = OwnedInventorySnapshot.Version;
+            if (owned == null) return;   // 主菜单 / 读档前
 
-            foreach (var item in emporium.GetAllOwnedItems())
+            for (int i = 0; i < owned.Count; i++)
             {
+                var item = owned[i];
                 if (item == null) continue;
                 string id = item.identifier ?? "";
                 if (id == WaterScanner || id == ChemScanner || id == XrayScanner || id == PlantAnalyser)

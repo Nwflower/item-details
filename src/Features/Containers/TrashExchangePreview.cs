@@ -46,12 +46,51 @@ internal static class TrashExchangePreview
         return true;
     }
 
+    private static readonly System.Reflection.MethodInfo? HandleExchangeMethod =
+        AccessTools.Method(typeof(ExchangeManager), nameof(ExchangeManager.HandleExchange));
+    private static readonly System.Reflection.MethodInfo? GetRequiredItemsMethod =
+        AccessTools.Method(typeof(ExchangeBarter), nameof(ExchangeBarter.GetRequiredItems));
+    private static readonly System.Reflection.MethodInfo? CanAcceptMethod =
+        AccessTools.Method(typeof(ExchangeBarter), nameof(ExchangeBarter.CanAccept));
+    private static readonly System.Reflection.MethodInfo? AcceptMethod =
+        AccessTools.Method(typeof(ExchangeBarter), nameof(ExchangeBarter.Accept));
+
+    private const float PatchCheckSeconds = 5f;
+    private static float _patchCheckedAt = float.MinValue;
+    private static bool _corePatched;
+    private static bool _nativeAccept = true;
+
     internal static void Reset()
     {
         _trashcan = null;
         _exchange = null;
         _scannedAt = -1f;
+        _patchCheckedAt = float.MinValue;
         _rewards.Clear();
+    }
+
+    private static bool CheckExchangePatches(out bool nativeAccept)
+    {
+        float now = 0f;
+        bool hasClock = false;
+        try { now = Time.unscaledTime; hasClock = true; } catch { }
+        if (hasClock && now >= _patchCheckedAt && now - _patchCheckedAt < PatchCheckSeconds)
+        {
+            nativeAccept = _nativeAccept;
+            return _corePatched;
+        }
+
+        bool core = (HandleExchangeMethod != null && Harmony.GetPatchInfo(HandleExchangeMethod) != null)
+                 || (GetRequiredItemsMethod != null && Harmony.GetPatchInfo(GetRequiredItemsMethod) != null)
+                 || (CanAcceptMethod != null && Harmony.GetPatchInfo(CanAcceptMethod) != null);
+        nativeAccept = AcceptMethod == null || Harmony.GetPatchInfo(AcceptMethod) == null;
+        if (hasClock)
+        {
+            _corePatched = core;
+            _nativeAccept = nativeAccept;
+            _patchCheckedAt = now;
+        }
+        return core;
     }
 
     // PlayerStore resets the nightly counters, then ExchangeManager visits each eligible offer
@@ -62,12 +101,8 @@ internal static class TrashExchangePreview
         if (items.Count == 0) return rewards;
 
         // 有补丁重写配方匹配或结算顺序时，按原版模拟可能连成交与否都不准。
-        if (Harmony.GetPatchInfo(AccessTools.Method(typeof(ExchangeManager), nameof(ExchangeManager.HandleExchange))) != null
-            || Harmony.GetPatchInfo(AccessTools.Method(typeof(ExchangeBarter), nameof(ExchangeBarter.GetRequiredItems))) != null
-            || Harmony.GetPatchInfo(AccessTools.Method(typeof(ExchangeBarter), nameof(ExchangeBarter.CanAccept))) != null)
+        if (CheckExchangePatches(out bool nativeAccept))
             return rewards;
-
-        bool nativeAccept = Harmony.GetPatchInfo(AccessTools.Method(typeof(ExchangeBarter), nameof(ExchangeBarter.Accept))) == null;
         var stock = new List<GameItem>(items);
         var offers = new List<ExchangeBarter>(exchange.activeBarter);
         foreach (var offer in exchange.promotionalBarter)
@@ -82,7 +117,16 @@ internal static class TrashExchangePreview
             selected.Clear();
             foreach (var condition in offer.conditions)
             {
-                var match = stock.Find(item => !selected.Contains(item) && condition.IsItemValid(item));
+                GameItem? match = null;
+                for (int i = 0; i < stock.Count; i++)
+                {
+                    var candidate = stock[i];
+                    if (!selected.Contains(candidate) && condition.IsItemValid(candidate))
+                    {
+                        match = candidate;
+                        break;
+                    }
+                }
                 if (match == null) break;
                 selected.Add(match);
             }

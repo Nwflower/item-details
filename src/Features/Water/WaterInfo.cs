@@ -232,6 +232,15 @@ internal static class WaterInfo
     /// 「No translation found for 'liquid_microbe'」这类提示串而不是空值，直接显示出去就成了
     /// Translation Error。因此先查别名表，再用 <see cref="Lookup"/> 校验结果。
     /// </summary>
+    private static string _nameLocale = "";
+    private static readonly Dictionary<string, string> LiquidNameCache = new(StringComparer.Ordinal);
+
+    internal static void ResetCache()
+    {
+        _nameLocale = "";
+        LiquidNameCache.Clear();
+    }
+
     internal static string DisplayName(Liquid liquid)
     {
         try
@@ -239,19 +248,32 @@ internal static class WaterInfo
             string id = liquid.identifier ?? "";
             if (id.Length > 0)
             {
-                if (KeyAliases.TryGetValue(id, out var alias))
+                string locale = Loc.Code;
+                if (!string.Equals(locale, _nameLocale, StringComparison.Ordinal))
                 {
-                    string aliased = Lookup(alias);
-                    if (aliased.Length > 0) return aliased;
+                    LiquidNameCache.Clear();
+                    _nameLocale = locale;
                 }
+                if (LiquidNameCache.TryGetValue(id, out string? cached))
+                    return cached;
 
-                string live = Lookup("liquid_" + id);
-                if (live.Length > 0) return live;
+                string resolved = "";
+                if (KeyAliases.TryGetValue(id, out var alias))
+                    resolved = Lookup(alias);
+                if (resolved.Length == 0)
+                    resolved = Lookup("liquid_" + id);
+                if (resolved.Length == 0)
+                {
+                    string n = liquid.displayName ?? "";
+                    resolved = n.Length > 0 ? n : id;
+                }
+                LiquidNameCache[id] = resolved;
+                return resolved;
             }
 
             // 现查失败（缺词条 / 本地化未就绪）才回落到游戏已经固化好的名字
-            string n = liquid.displayName ?? "";
-            return n.Length > 0 ? n : (id.Length > 0 ? id : "?");
+            string fallback = liquid.displayName ?? "";
+            return fallback.Length > 0 ? fallback : "?";
         }
         catch { return "?"; }
     }

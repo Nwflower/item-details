@@ -129,17 +129,40 @@ internal static partial class ValueBreakdown
         catch { return false; }
     }
 
+    // Harmony.GetPatchInfo 内部会加锁并复制补丁数组，悬停期间不必每帧重查；按短 TTL 缓存。
+    private const float PatchCheckSeconds = 5f;
+    private static readonly Dictionary<System.Reflection.MethodBase, (bool Foreign, float At)> PatchCache = new();
+
+    internal static void ResetCache()
+    {
+        PatchCache.Clear();
+        _memoItem = null;
+        _memoBuild = -1;
+        _memoResult = null;
+    }
+
     /// <summary>方法上是否有别的模组留下的补丁（我们自己从不补这些函数）。</summary>
     private static bool ForeignPatches(System.Reflection.MethodBase method)
     {
         try
         {
+            float now = 0f;
+            bool hasClock = false;
+            try { now = UnityEngine.Time.unscaledTime; hasClock = true; } catch { }
+            if (hasClock && PatchCache.TryGetValue(method, out var cached)
+                && now >= cached.At && now - cached.At < PatchCheckSeconds)
+                return cached.Foreign;
+
+            bool foreign = false;
             var info = HarmonyLib.Harmony.GetPatchInfo(method);
-            if (info == null) return false;
-            foreach (var p in info.Prefixes) if (!Mine(p)) return true;
-            foreach (var p in info.Postfixes) if (!Mine(p)) return true;
-            foreach (var p in info.Transpilers) if (!Mine(p)) return true;
-            return false;
+            if (info != null)
+            {
+                foreach (var p in info.Prefixes) if (!Mine(p)) { foreign = true; break; }
+                if (!foreign) foreach (var p in info.Postfixes) if (!Mine(p)) { foreign = true; break; }
+                if (!foreign) foreach (var p in info.Transpilers) if (!Mine(p)) { foreign = true; break; }
+            }
+            if (hasClock) PatchCache[method] = (foreign, now);
+            return foreign;
         }
         catch { return false; }
     }

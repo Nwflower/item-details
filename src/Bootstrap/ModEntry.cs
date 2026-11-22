@@ -232,7 +232,11 @@ public sealed partial class ModEntry : IMod
     /// </summary>
     private static void ResetSessionCaches()
     {
+        Quiet(OwnedInventorySnapshot.Reset);
         Quiet(WaterAdvice.Stop);
+        Quiet(WaterInfo.ResetCache);
+        Quiet(ValueBreakdown.ResetCache);
+        Quiet(Authenticity.ResetCache);
         Quiet(ItemValueCache.Reset);
         Quiet(TooltipValueMemo.Reset);
         Quiet(ValueEnhance.Stop);

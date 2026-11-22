@@ -106,10 +106,12 @@ internal static class TooltipLineWrap
         return false;
     }
 
+    private static readonly List<BreakSlice> ScratchSlices = new(16);
+
     private static bool TryFind(object slices, int begin, int end, int budget, out BreakPoint point)
     {
         point = default;
-        if (_depth <= 0 || !ModSettings.TooltipFormatting || !BreaksAnywhere(Loc.Code)) return false;
+        if (budget < 1 || _depth <= 0 || !ModSettings.TooltipFormatting || !BreaksAnywhere(Loc.Code)) return false;
 #if ITEMDETAILS_DIAG
         long diagStarted = HotPathPerf.Start();
 #endif
@@ -118,12 +120,24 @@ internal static class TooltipLineWrap
             if (!(slices is IList list)) return false;
             int first = Math.Max(0, begin);
             int last = Math.Min(end, list.Count - 1);
-            var range = new List<BreakSlice>(Math.Max(0, last - first + 1));
+            var range = ScratchSlices;
+            range.Clear();
+            int visible = 0;
+            int limit = budget + 1;
             for (int i = first; i <= last; i++)
             {
                 object slice = list[i];
-                range.Add(new BreakSlice((string)_text!.GetValue(slice),
-                    (bool)_newLine!.GetValue(slice), (bool)_noBreak!.GetValue(slice)));
+                bool isNewLine = (bool)_newLine!.GetValue(slice);
+                if (isNewLine)
+                {
+                    range.Add(new BreakSlice("", true, false));
+                    continue;
+                }
+                string text = (string)_text!.GetValue(slice) ?? "";
+                bool noBreak = (bool)_noBreak!.GetValue(slice);
+                range.Add(new BreakSlice(text, false, noBreak));
+                visible += CountVisible(text, limit - visible);
+                if (visible >= limit) break;
             }
             if (!TooltipLineBreak.Find(range, budget, out var found)) return false;
             point = new BreakPoint(found.Slice + first, found.Index, found.IsSpace);
@@ -137,6 +151,24 @@ internal static class TooltipLineWrap
 #if ITEMDETAILS_DIAG
         finally { HotPathPerf.Stop(HotPathPerf.Slot.Wrap, diagStarted); }
 #endif
+    }
+
+    /// <summary>按与 TooltipLineBreak 相同的规则统计可见字符数，达到上限即提前停止。</summary>
+    private static int CountVisible(string text, int maxNeeded)
+    {
+        int count = 0;
+        bool tag = false;
+        for (int j = 0; j < text.Length; j++)
+        {
+            char c = text[j];
+            if (c == '<') tag = true;
+            else if (c == '>') tag = false;
+            else if (!tag && !char.IsControl(c))
+            {
+                if (++count >= maxNeeded) return count;
+            }
+        }
+        return count;
     }
 
     /// <summary>韩文虽然也按双倍字宽算，但靠空格分词，不属于这一类。</summary>

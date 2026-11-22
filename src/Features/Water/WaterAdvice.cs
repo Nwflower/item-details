@@ -260,7 +260,8 @@ internal static class WaterAdvice
         // 酒瓶也是液体容器，但不能走水质净化链；空瓶/纯非水液体也不必扫描拥有物。
         if (GameRead.IsTag(item, "WINE_CONTAINER_TAG")) return false;
 
-        int purity = SafePurity(item);
+        // 一次遍历 Liquid.Liquids 同时算出纯度与组成签名，避免每帧把全部液体扫两遍。
+        int purity = ReadPurityAndComposition(item, out long composition);
         if (purity < 0) return false;
         // 水不是主要成分（不超过一半）时净化建议没有意义：不模拟、不显示
         if (purity * 2L <= WaterInfo.PurityFull) return false;
@@ -270,12 +271,18 @@ internal static class WaterAdvice
         GameItem? installedFilter = null;
         try { installedFilter = WaterHelper.GetFilterItem(item); } catch { }
 
+        bool meansValid = TryMeansSignature(owned, installedFilter, out long means);
+        long signature = composition;
+        if (meansValid) Mix(ref signature, means);
+
         inp.Item = item;
         inp.Owned = owned;
         inp.InstalledFilter = installedFilter;
         inp.Purity = purity;
-        inp.SignatureValid = TrySimulationSignature(item, owned, installedFilter, out inp.Signature);
-        inp.MeansValid = TryMeansSignature(owned, installedFilter, out inp.Means);
+        inp.Signature = signature;
+        inp.SignatureValid = meansValid;
+        inp.Means = means;
+        inp.MeansValid = meansValid;
         inp.FilterName = GameRead.ItemName(installedFilter);
         inp.Locale = Loc.Code;
         return true;
@@ -505,36 +512,56 @@ internal static class WaterAdvice
     }
 
     /// <summary>
+    /// 一次遍历 Liquid.Liquids 同时计算纯度与组成指纹（容器类型 + 每种液体的 identifier/parts）。
+    /// 不调 WaterHelper.GetWaterPurity，避免 GetTagReadonly 往真实物品插入缺失标签。
+    /// </summary>
+    private static int ReadPurityAndComposition(GameItem item, out long composition)
+    {
+        const long offset = unchecked((long)14695981039346656037UL);
+        const long prime = 1099511628211L;
+        composition = offset;
+        try
+        {
+            unchecked
+            {
+                long h = offset;
+                try
+                {
+                    string id = item.identifier ?? "";
+                    for (int i = 0; i < id.Length; i++) h = (h ^ id[i]) * prime;
+                }
+                catch { }
+
+                long water = 0;
+                long total = 0;
+                foreach (var liquid in Liquid.Liquids)
+                {
+                    if (liquid == null) continue;
+                    string part = liquid.currentPart ?? "";
+                    int parts = GameRead.TagInt(item, part) ?? 0;
+                    if (parts <= 0) continue;
+
+                    total += parts;
+                    if (liquid.identifier == "water") water += parts;
+                    for (int i = 0; i < part.Length; i++) h = (h ^ part[i]) * prime;
+                    h = (h ^ parts) * prime;
+                }
+                composition = h;
+                if (water <= 0 || total <= 0) return -1;
+                return (int)(water * WaterInfo.PurityFull / total);
+            }
+        }
+        catch { return -1; }
+    }
+
+    /// <summary>
     /// 水质组成指纹：容器类型 + 每种液体的 identifier/parts。
     /// 这只是完整缓存签名的一部分；TrySimulationSignature 还会加入实际净化手段状态。
     /// </summary>
     private static long CompositionSignature(GameItem item)
     {
-        const long offset = unchecked((long)14695981039346656037UL);
-        const long prime = 1099511628211L;
-        unchecked
-        {
-            long h = offset;
-
-            try
-            {
-                string id = item.identifier ?? "";
-                for (int i = 0; i < id.Length; i++) h = (h ^ id[i]) * prime;
-            }
-            catch { }
-
-            foreach (var liquid in Liquid.Liquids)
-            {
-                if (liquid == null) continue;
-                string part = liquid.currentPart ?? "";
-                int parts = GameRead.TagInt(item, part) ?? 0;
-                if (parts <= 0) continue;
-
-                for (int i = 0; i < part.Length; i++) h = (h ^ part[i]) * prime;
-                h = (h ^ parts) * prime;
-            }
-            return h;
-        }
+        ReadPurityAndComposition(item, out long h);
+        return h;
     }
 
     /// <summary>把实际参与本次模拟的设备状态并入液体签名；指纹读取失败时禁用本次缓存。</summary>

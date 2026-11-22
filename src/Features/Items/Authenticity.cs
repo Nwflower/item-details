@@ -35,10 +35,35 @@ internal static class Authenticity
         internal string Name() => GameTitle(GameKey) ?? Loc.T(Key, En);
     }
 
+    private static readonly List<string> EmptyFaults = new(0);
+    private static string _titleLocale = "";
+    private static readonly Dictionary<string, string?> GameTitleCache = new(StringComparer.Ordinal);
+    private static readonly Dictionary<AuthVerdict, string> VerdictCache = new();
+
+    internal static void ResetCache()
+    {
+        _titleLocale = "";
+        GameTitleCache.Clear();
+        VerdictCache.Clear();
+    }
+
+    private static void EnsureTitleLocale()
+    {
+        string locale = Loc.Code;
+        if (string.Equals(locale, _titleLocale, StringComparison.Ordinal)) return;
+        GameTitleCache.Clear();
+        VerdictCache.Clear();
+        _titleLocale = locale;
+    }
+
     /// <summary>原版 UI 表里的标题；没有这个词条或没有译文时返回 null。</summary>
     private static string? GameTitle(string key)
     {
         if (!Loc.GameTranslated) return null;
+        EnsureTitleLocale();
+        if (GameTitleCache.TryGetValue(key, out string? cached)) return cached;
+
+        string? resolved = null;
         try
         {
             if (LocHelper.HasLocalizedUI(key))
@@ -46,11 +71,12 @@ internal static class Authenticity
                 string text = LocHelper.GetLocalizedUI(key);
                 if (!string.IsNullOrWhiteSpace(text)
                     && !LocHelper.TryParseMissingTranslation(text, out _, out _))
-                    return text.Trim();
+                    resolved = text.Trim();
             }
         }
         catch { }
-        return null;
+        GameTitleCache[key] = resolved;
+        return resolved;
     }
 
     /// <summary>一种可鉴定真伪的物品。<see cref="Checks"/> 的顺序就是鉴定窗口五个勾选框的顺序，预填勾选按下标对应。</summary>
@@ -116,11 +142,12 @@ internal static class Authenticity
 
     internal static Result Analyze(GameItem? item)
     {
-        var names = new List<string>();
         var profile = ProfileOf(item);
         ItemFeature? feature = AuthFeature(item, profile);
         if (profile == null && feature == null)
-            return new Result(false, false, AuthVerdict.Genuine, null, 0, 0, 0, names);
+            return new Result(false, false, AuthVerdict.Genuine, null, 0, 0, 0, EmptyFaults);
+
+        var names = new List<string>();
 
         int readable = 0, faults = 0;
         if (profile != null)
@@ -213,11 +240,20 @@ internal static class Authenticity
     }
 
     /// <summary>结论的名字，用原版词表：存档里的档位显示名定格在生成时的语言，不跟随切换语言。</summary>
-    internal static string VerdictName(in Result result) => result.Verdict switch
+    internal static string VerdictName(in Result result)
     {
-        AuthVerdict.Counterfeit => LocHelper.GetLocalizedMechanicOrDefault("mech_condition_counterfeit", "Counterfeit"),
-        AuthVerdict.Unusable => LocHelper.GetLocalizedMechanicOrDefault("mech_condition_unusable", "Unusable"),
-        AuthVerdict.Expired => LocHelper.GetLocalizedMechanicOrDefault("mech_condition_expired", "Expired"),
-        _ => result.ConditionDisplay ?? "",
-    };
+        if (result.Verdict is not (AuthVerdict.Counterfeit or AuthVerdict.Unusable or AuthVerdict.Expired))
+            return result.ConditionDisplay ?? "";
+        EnsureTitleLocale();
+        if (VerdictCache.TryGetValue(result.Verdict, out string? cached)) return cached;
+        string resolved = result.Verdict switch
+        {
+            AuthVerdict.Counterfeit => LocHelper.GetLocalizedMechanicOrDefault("mech_condition_counterfeit", "Counterfeit"),
+            AuthVerdict.Unusable => LocHelper.GetLocalizedMechanicOrDefault("mech_condition_unusable", "Unusable"),
+            AuthVerdict.Expired => LocHelper.GetLocalizedMechanicOrDefault("mech_condition_expired", "Expired"),
+            _ => "",
+        };
+        VerdictCache[result.Verdict] = resolved;
+        return resolved;
+    }
 }

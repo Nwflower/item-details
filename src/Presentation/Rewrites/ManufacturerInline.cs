@@ -27,6 +27,8 @@ internal static class ManufacturerInline
 
     private static RichTextBuilder? _pendingBuilder;
     private static string _pendingCompany = "";
+    private static string _companyLocale = "";
+    private static readonly Dictionary<string, string> CompanyCache = new(StringComparer.Ordinal);
 
     // 右对齐对齐的是文本节点宽度，而该节点比内框多出左右内边距（tooltipElement.SetPadding(8,8,8,8)）。
     // 用 TMP 的右边距把靠右文字收回内框：右对齐只受 margin.z 影响，左对齐行起点不变。
@@ -77,6 +79,8 @@ internal static class ManufacturerInline
     {
         _pendingBuilder = null;
         _pendingCompany = "";
+        _companyLocale = "";
+        CompanyCache.Clear();
         // 停用后不会再有 SetRichText 回调来还原，已经加过右边距的文本框在这里清回 0
         foreach (var tmp in Adjusted)
         {
@@ -100,13 +104,7 @@ internal static class ManufacturerInline
         if (!ModSettings.ManufacturerInline || string.IsNullOrEmpty(manufacturer)) return;
         try
         {
-            string company;
-            if (manufacturer == "georgio")
-                company = LocHelper.GetLocalizedClientName("name_georgio");
-            else if (manufacturer == "harvey_bee")
-                company = LocHelper.GetLocalizedOrDefault("ClientName", "corpo_name_harvey_bee", "M. Harvey Bee");
-            else
-                company = LocHelper.GetLocalizedClientName("corpo_name_" + manufacturer);
+            string company = ResolveCompanyName(manufacturer);
             if (string.IsNullOrEmpty(company)) return;
             if (TooltipPipeline.Current is GameItem item)
             {
@@ -122,6 +120,28 @@ internal static class ManufacturerInline
             _pendingCompany = company;
         }
         catch { }
+    }
+
+    private static string ResolveCompanyName(string manufacturer)
+    {
+        string locale = Loc.Code;
+        if (!string.Equals(locale, _companyLocale, StringComparison.Ordinal))
+        {
+            CompanyCache.Clear();
+            _companyLocale = locale;
+        }
+        if (CompanyCache.TryGetValue(manufacturer, out string? cached)) return cached;
+
+        string company;
+        if (manufacturer == "georgio")
+            company = LocHelper.GetLocalizedClientName("name_georgio");
+        else if (manufacturer == "harvey_bee")
+            company = LocHelper.GetLocalizedOrDefault("ClientName", "corpo_name_harvey_bee", "M. Harvey Bee");
+        else
+            company = LocHelper.GetLocalizedClientName("corpo_name_" + manufacturer);
+        company ??= "";
+        CompanyCache[manufacturer] = company;
+        return company;
     }
 
     private static void AfterBuild(RichTextBuilder __instance, ref RichText __result)
@@ -188,7 +208,13 @@ internal static class ManufacturerInline
         if (fg.Length != bg.Length) return null;
 
         // 原版公司行前面带一个空格（DisplayManufacturer 先 Add(" ")），比较时要去掉。
-        int c = Array.FindIndex(fg, line => string.Equals(Visible(line).Trim(), company, StringComparison.Ordinal));
+        // 先用 IndexOf 过滤不含公司名的行，避免对每行都跑 StripTags + StringBuilder。
+        int c = -1;
+        for (int i = 1; i < fg.Length - 1; i++)
+        {
+            if (fg[i].IndexOf(company, StringComparison.Ordinal) < 0) continue;
+            if (string.Equals(Visible(fg[i]).Trim(), company, StringComparison.Ordinal)) { c = i; break; }
+        }
         if (c < 1 || c + 1 >= fg.Length) return null;
         // 与 Build 的折行同一口径：一个字符算 1（中日韩的字宽已由 WrapWidth 的 0.66 折算），
         // 不能按全角算 2，否则中文物品名几乎都会被判成放不下。
@@ -215,13 +241,14 @@ internal static class ManufacturerInline
         // 这里必须同口径：以前把带标签的前景当 nakedText 数，名称行里的颜色标签、透明占位标签
         // （合计几十个字符）全被算成宽度，提示框比内容宽出一大截，右对齐的公司名也随之被推远。
         string naked = TooltipWidthFix.StripTags(foreground);
-        int width = 0;
-        foreach (var line in naked.Split('\n'))
+        int width = 0, cur = 0;
+        for (int i = 0; i < naked.Length; i++)
         {
-            int n = 0;
-            foreach (char ch in line) if (!char.IsControl(ch)) n++;
-            if (n > width) width = n;
+            char ch = naked[i];
+            if (ch == '\n') { if (cur > width) width = cur; cur = 0; }
+            else if (!char.IsControl(ch)) cur++;
         }
+        if (cur > width) width = cur;
         return new RichText(naked, r.richTextStrikethrough, r.richTextUnderline, foreground, background,
             width, r.recommendedHeight, r.isTruncated);
     }

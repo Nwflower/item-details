@@ -23,6 +23,11 @@ internal static class ModuleEffectAnnotation
     private static string _eff = "";
     private static string _qual = "";
     private static string _header = "";
+    private static string _machineHeader = "";
+    private static string _purityLocale = "";
+    private static int _purityLimit = int.MinValue;
+    private static string _purityOriginal = "";
+    private static string _purityTier = "";
 
     /// <summary>说明被别处删去某一句后（如自学习强化机去掉概率句），剩下的仍是说明的前缀。</summary>
     private static bool IsFlavorPart(string text, string? flavor)
@@ -168,8 +173,9 @@ internal static class ModuleEffectAnnotation
     {
         EnsureLabels();
         float chip = 0f;
-        foreach (var l in new[] { _perf, _eff, _qual })
-            if (l.Length > 0) chip = Math.Max(chip, ChipEm(l));
+        if (_perf.Length > 0) chip = Math.Max(chip, ChipEm(_perf));
+        if (_eff.Length > 0) chip = Math.Max(chip, ChipEm(_eff));
+        if (_qual.Length > 0) chip = Math.Max(chip, ChipEm(_qual));
         return chip + ColumnGapEm;
     }
 
@@ -186,16 +192,23 @@ internal static class ModuleEffectAnnotation
         try
         {
             if (!ModSettings.ModuleEffects || item == null || string.IsNullOrEmpty(text)) return;
+            if (text.IndexOf('%') < 0) return;
             if (!string.Equals(item.identifier, "water_purifier", StringComparison.Ordinal)) return;
             if (GameRead.IsTag(item, "BROKEN_MACHINE_TAG")) return;
             int limit = MachinePurifier.GetMaxPurityCap(MachineryHelper.GetCurrentQualityBonus(item));
-            // 刻意不带 Loc.Culture：原版 MachinePurifier.CreateTooltip 就是用无文化 ToString("0.##")
-            // 格式化上限再塞进词条的，这里要逐字复现那一行才能认出它；跟游戏语言走反而会对不上。
-            string cap = ((double)limit / 100.0).ToString("0.##");
-            string original = LocHelper.GetLocalizedMechanicOrDefault("mech_purifier_tooltip_max_purity", "Max Purity: {0}%", cap);
-            if (!string.Equals(text.Trim(), original.Trim(), StringComparison.Ordinal)) return;
-            string tier = WaterFeatureHelper.GetWaterDisplayName(limit) ?? "";
-            if (tier.Length > 0) text = text + " (" + tier + ")";
+            string locale = Loc.Code;
+            if (limit != _purityLimit || !string.Equals(locale, _purityLocale, StringComparison.Ordinal))
+            {
+                // 刻意不带 Loc.Culture：原版 MachinePurifier.CreateTooltip 就是用无文化 ToString("0.##")
+                // 格式化上限再塞进词条的，这里要逐字复现那一行才能认出它；跟游戏语言走反而会对不上。
+                string cap = ((double)limit / 100.0).ToString("0.##");
+                _purityOriginal = (LocHelper.GetLocalizedMechanicOrDefault("mech_purifier_tooltip_max_purity", "Max Purity: {0}%", cap) ?? "").Trim();
+                _purityTier = WaterFeatureHelper.GetWaterDisplayName(limit) ?? "";
+                _purityLimit = limit;
+                _purityLocale = locale;
+            }
+            if (_purityOriginal.Length == 0 || !string.Equals(text.Trim(), _purityOriginal, StringComparison.Ordinal)) return;
+            if (_purityTier.Length > 0) text = text + " (" + _purityTier + ")";
         }
         catch { }
     }
@@ -211,8 +224,8 @@ internal static class ModuleEffectAnnotation
             if (!ModSettings.ModuleEffects) return false;
             if (item == null || string.IsNullOrEmpty(text)) return false;
             if (!GameRead.IsTag(item, "machinery")) return false;
-            string header = LocHelper.GetLocalizedMechanic("mech_effect_from_module") ?? "";
-            return header.Length > 0 && string.Equals(text.Trim(), header.Trim(), StringComparison.Ordinal);
+            EnsureLabels();
+            return _machineHeader.Length > 0 && string.Equals(text.Trim(), _machineHeader, StringComparison.Ordinal);
         }
         catch { return false; }
     }
@@ -264,6 +277,7 @@ internal static class ModuleEffectAnnotation
         try { _eff = LocHelper.GetLocalizedMechanic("mech_module_stat_efficiency") ?? ""; } catch { _eff = ""; }
         try { _qual = LocHelper.GetLocalizedMechanic("mech_module_stat_quality") ?? ""; } catch { _qual = ""; }
         try { _header = LocHelper.GetLocalizedMechanic("mech_module_effect_header") ?? ""; } catch { _header = ""; }
+        try { _machineHeader = (LocHelper.GetLocalizedMechanic("mech_effect_from_module") ?? "").Trim(); } catch { _machineHeader = ""; }
         _locale = locale;
     }
 }

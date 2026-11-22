@@ -69,13 +69,25 @@ internal static class TypeBadge
     private const float OutlineDistance = 1f;   // 描边向四周外扩的距离，对齐时要算进去
     private const float StaleSeconds = 0.5f;
 
-    private sealed class Entry
+    private readonly struct Entry
     {
-        internal string TypeConst = "";
-        internal string Display = "";
+        internal readonly string TypeConst;
+        internal readonly string Display;
+        internal readonly string Bracketed;
+
+        internal Entry(string typeConst, string display, string bracketed)
+        {
+            TypeConst = typeConst;
+            Display = display;
+            Bracketed = bracketed;
+        }
     }
 
+    private static string _typeNameLocale = "";
+    private static readonly Dictionary<string, (string Display, string Bracketed)> TypeNameCache = new(StringComparer.Ordinal);
+
     private static GameObject? _badge;          // 容器（无渲染组件）
+    private static RectTransform? _badgeRect;   // 缓存的容器 RectTransform，避免每帧 GetComponent
     private static IDisposable? _badgeHook;     // 徽章槽位注册句柄（排版方按它量高度）
     private static TMP_Text? _textTemplate;     // 文本模板
 
@@ -169,13 +181,25 @@ internal static class TypeBadge
             var types = item.GetGameItemType();
             if (types == null || types.Count == 0) return;
 
+            string locale = Loc.Code;
+            if (!string.Equals(locale, _typeNameLocale, StringComparison.Ordinal))
+            {
+                TypeNameCache.Clear();
+                _typeNameLocale = locale;
+            }
+
             foreach (string t in types)
             {
                 if (string.IsNullOrEmpty(t)) continue;
-                string name;
-                try { name = TypeHelper.GetTypeDisplayName(t) ?? ""; } catch { name = ""; }
-                if (name.Length == 0) continue;      // 取不到名字就不显示该分类
-                Pending.Add(new Entry { TypeConst = t, Display = name });
+                if (!TypeNameCache.TryGetValue(t, out var cached))
+                {
+                    string name;
+                    try { name = TypeHelper.GetTypeDisplayName(t) ?? ""; } catch { name = ""; }
+                    cached = name.Length > 0 ? (name, "[" + name + "]") : ("", "");
+                    TypeNameCache[t] = cached;
+                }
+                if (cached.Display.Length == 0) continue;      // 取不到名字就不显示该分类
+                Pending.Add(new Entry(t, cached.Display, cached.Bracketed));
             }
         }
         catch (Exception ex) { Log.Warn("TypeBadge.NoteItem", ex); }
@@ -212,8 +236,8 @@ internal static class TypeBadge
             if (string.IsNullOrEmpty(__0)) return true;
 
             string probe = __0.Trim();
-            foreach (var e in Pending)
-                if (string.Equals(probe, "[" + e.Display + "]", StringComparison.Ordinal)) return false;
+            for (int i = 0; i < Pending.Count; i++)
+                if (string.Equals(probe, Pending[i].Bracketed, StringComparison.Ordinal)) return false;
         }
         catch { }
         return true;
@@ -241,7 +265,7 @@ internal static class TypeBadge
 
             if (!BuildChips(tooltipRect, out laidOut)) { Hide(); return; }
             Place(tooltipRect);
-            if (_badge != null) _badge.SetActive(true);
+            if (_badge != null && !_badge.activeSelf) _badge.SetActive(true);
         }
         catch (Exception ex)
         {
@@ -324,13 +348,13 @@ internal static class TypeBadge
         {
             _badge = new GameObject(BadgeName, typeof(RectTransform));
             _badge.transform.SetParent(parent, false);
-            var c = _badge.GetComponent<RectTransform>();
-            c.anchorMin = new Vector2(0.5f, 0.5f);
-            c.anchorMax = new Vector2(0.5f, 0.5f);
-            c.pivot = new Vector2(0.5f, 0.5f);
+            _badgeRect = _badge.GetComponent<RectTransform>();
+            _badgeRect.anchorMin = new Vector2(0.5f, 0.5f);
+            _badgeRect.anchorMax = new Vector2(0.5f, 0.5f);
+            _badgeRect.pivot = new Vector2(0.5f, 0.5f);
         }
 
-        var container = _badge.GetComponent<RectTransform>();
+        var container = _badgeRect != null ? _badgeRect : (_badgeRect = _badge.GetComponent<RectTransform>());
 
         // tooltip 每次重建都会走到这里。分类没变时整排复用，避免反复 Instantiate/Destroy；
         // 分类变化时也只增减必要节点，并更新现有 TMP。
@@ -637,7 +661,7 @@ internal static class TypeBadge
     private static void Place(RectTransform tooltipRect)
     {
         if (_badge == null) return;
-        var rect = _badge.GetComponent<RectTransform>();
+        var rect = _badgeRect != null ? _badgeRect : (_badgeRect = _badge.GetComponent<RectTransform>());
         if (rect == null) return;
 
         // 不能用 tooltipRect.position 当中心：该 RectTransform 的 pivot 不一定在中心
@@ -656,23 +680,27 @@ internal static class TypeBadge
 
         Vector3 pos = leftTop + new Vector3(halfWidth + outline, gap + halfBadge, 0f);
         pos.z = leftTop.z;
-        rect.position = pos;
+        if ((rect.position - pos).sqrMagnitude > 0.0025f)
+            rect.position = pos;
     }
 
     /// <summary>感知亮度（0..1），用于决定文字用白还是黑。</summary>
     private static void Hide()
     {
-        try { if (_badge != null) _badge.SetActive(false); } catch { }
+        try { if (_badge != null && _badge.activeSelf) _badge.SetActive(false); } catch { }
     }
 
     private static void DestroyBadge()
     {
         try { if (_badge != null) UnityEngine.Object.Destroy(_badge); } catch { }
         _badge = null;
+        _badgeRect = null;
         _textTemplate = null;
         _builtParent = null;
         _builtAnchor = null;
         _builtMuted = false;
+        _typeNameLocale = "";
+        TypeNameCache.Clear();
         Pending.Clear();
         Built.Clear();
         Widths.Clear();
@@ -686,7 +714,7 @@ internal static class TypeBadge
     private static RectTransform? BadgeRect()
     {
         // 排版方按返回值决定要不要在上方留出徽章的高度，返回看不见的容器会让它凭空空出一截。
-        try { return _badge != null && _badge.activeInHierarchy ? _badge.GetComponent<RectTransform>() : null; }
+        try { return _badge != null && _badge.activeInHierarchy ? (_badgeRect ?? _badge.GetComponent<RectTransform>()) : null; }
         catch { return null; }
     }
 

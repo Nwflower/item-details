@@ -46,7 +46,8 @@ internal static class ProgressBarStyle
     }
 
     private static readonly ConditionalWeakTable<RichTextBuilder, List<BarRecord>> BuilderBars = new();
-    private static readonly ConditionalWeakTable<RichText, List<BarRecord>> RichTextBars = new();
+    private static readonly ConditionalWeakTable<RichText, BarRecord[]> RichTextBars = new();
+    private static readonly ConditionalWeakTable<RichTextElement, TMP_Text> ElementTexts = new();
 
     internal static void Install(PatchScope scope)
     {
@@ -105,10 +106,7 @@ internal static class ProgressBarStyle
     internal static void RecordBar(RichTextBuilder builder, float ratio, int length, RenderHandler.ColorPalette dark, bool fullLength = true)
     {
         if (builder == null || length <= 0) return;
-        lock (BuilderBars)
-        {
-            BuilderBars.GetOrCreateValue(builder).Add(new BarRecord(ratio, length, dark, fullLength));
-        }
+        BuilderBars.GetOrCreateValue(builder).Add(new BarRecord(ratio, length, dark, fullLength));
     }
 
     // ---------------- 折行预算：本作的条不改变整段 tooltip 的折行宽度 ----------------
@@ -225,22 +223,16 @@ internal static class ProgressBarStyle
             mine.All += other.All;
             mine.Own += other.Own;
         }
-        lock (BuilderBars)
+        if (BuilderBars.TryGetValue(__0, out var otherBars) && otherBars.Count > 0)
         {
-            if (BuilderBars.TryGetValue(__0, out var otherBars) && otherBars.Count > 0)
-            {
-                BuilderBars.GetOrCreateValue(__instance).AddRange(otherBars);
-            }
+            BuilderBars.GetOrCreateValue(__instance).AddRange(otherBars);
         }
     }
 
     private static void AfterClear(RichTextBuilder __instance)
     {
         Counts.Remove(__instance);
-        lock (BuilderBars)
-        {
-            if (BuilderBars.TryGetValue(__instance, out var bars)) bars.Clear();
-        }
+        if (BuilderBars.TryGetValue(__instance, out var bars)) bars.Clear();
     }
 
     /// <summary>
@@ -251,17 +243,10 @@ internal static class ProgressBarStyle
     private static void AfterBuild(RichTextBuilder __instance, ref RichText __result)
     {
         if (__result == null) return;
-        lock (BuilderBars)
+        if (BuilderBars.TryGetValue(__instance, out var bars) && bars.Count > 0)
         {
-            if (BuilderBars.TryGetValue(__instance, out var bars) && bars.Count > 0)
-            {
-                var copy = new List<BarRecord>(bars);
-                lock (RichTextBars)
-                {
-                    if (RichTextBars.TryGetValue(__result, out _)) RichTextBars.Remove(__result);
-                    RichTextBars.Add(__result, copy);
-                }
-            }
+            RichTextBars.Remove(__result);
+            RichTextBars.Add(__result, bars.ToArray());
         }
     }
 
@@ -273,25 +258,11 @@ internal static class ProgressBarStyle
 
         // 只认这个 RichText 自己的记录。没有记录时（别的模组重建的文字、原生条、旧缓存）
         // 就按文字里的填充格数还原：宁可少一位小数，也不能把另一件物品的精确比例套上去。
-        List<BarRecord>? bars = null;
-        lock (RichTextBars)
-        {
-            if (RichTextBars.TryGetValue(richText, out var list))
-            {
-                bars = new List<BarRecord>(list);
-            }
-        }
+        RichTextBars.TryGetValue(richText, out var bars);
+        ulong usedMask = 0UL;
+        bool[]? usedOverflow = bars != null && bars.Length > 64 ? new bool[bars.Length] : null;
 
-        TMP_Text? targetText = null;
-        try
-        {
-            if (_textNodeField != null && _textProp != null)
-            {
-                object? node = _textNodeField.GetValue(__instance);
-                if (node != null) targetText = _textProp.GetValue(node) as TMP_Text;
-            }
-        }
-        catch { }
+        TMP_Text? targetText = ResolveTargetText(__instance);
 
         string newFg = BarRegex.Replace(fg, match =>
         {
@@ -305,7 +276,7 @@ internal static class ProgressBarStyle
             for (int i = 0; i < len; i++) if (inner[i] == '=') equals++;
             float fallbackRatio = (float)equals / len;
 
-            BarRecord? record = MatchBar(bars, len, equals);
+            BarRecord? record = MatchBar(bars, ref usedMask, usedOverflow, len, equals);
             float ratio = record?.Ratio ?? fallbackRatio;
             var dark = record?.Dark ?? RenderHandler.ColorPalette.None;
             bool fullLength = record?.FullLength ?? true;
@@ -331,20 +302,44 @@ internal static class ProgressBarStyle
         }
     }
 
+    private static TMP_Text? ResolveTargetText(RichTextElement element)
+    {
+        if (element == null) return null;
+        if (ElementTexts.TryGetValue(element, out var cached) && cached != null) return cached;
+        try
+        {
+            if (_textNodeField != null && _textProp != null)
+            {
+                object? node = _textNodeField.GetValue(element);
+                if (node != null && _textProp.GetValue(node) is TMP_Text tmp && tmp != null)
+                {
+                    ElementTexts.Remove(element);
+                    ElementTexts.Add(element, tmp);
+                    return tmp;
+                }
+            }
+        }
+        catch { }
+        return null;
+    }
+
     /// <summary>
     /// 找这条 [=====  ] 对应的记录：长度相同、格数按记录的比例算得出来（原版截断或补满都认）。
     /// 只按长度、或干脆取第一条，会在第三方改写了填充格数后套上别的比例和底色；
     /// 匹配不上就返回 null，由调用方按文字自己的比例画。
     /// </summary>
-    private static BarRecord? MatchBar(List<BarRecord>? bars, int length, int equalsCount)
+    private static BarRecord? MatchBar(BarRecord[]? bars, ref ulong usedMask, bool[]? usedOverflow,
+        int length, int equalsCount)
     {
-        if (bars == null || bars.Count == 0) return null;
+        if (bars == null || bars.Length == 0) return null;
 
-        for (int i = 0; i < bars.Count; i++)
+        for (int i = 0; i < bars.Length; i++)
         {
+            if (usedOverflow != null ? usedOverflow[i] : (usedMask & (1UL << i)) != 0UL) continue;
             var b = bars[i];
             if (b.Length != length || !ProgressFill.Accepts(b.Ratio, b.Length, equalsCount)) continue;
-            bars.RemoveAt(i);
+            if (usedOverflow != null) usedOverflow[i] = true;
+            else usedMask |= 1UL << i;
             return b;
         }
         return null;
@@ -358,13 +353,9 @@ internal static class ProgressBarStyle
     internal static void Carry(RichText? from, RichText? to)
     {
         if (from == null || to == null || ReferenceEquals(from, to)) return;
-        lock (RichTextBars)
-        {
-            if (!RichTextBars.TryGetValue(from, out var bars) || bars.Count == 0) return;
-            var copy = new List<BarRecord>(bars);
-            if (RichTextBars.TryGetValue(to, out _)) RichTextBars.Remove(to);
-            RichTextBars.Add(to, copy);
-        }
+        if (!RichTextBars.TryGetValue(from, out var bars) || bars.Length == 0) return;
+        RichTextBars.Remove(to);
+        RichTextBars.Add(to, bars);
     }
 
     /// <summary>

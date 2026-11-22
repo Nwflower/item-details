@@ -49,10 +49,15 @@ internal static class TooltipLineBreak
         }
     }
 
+    [ThreadStatic]
+    private static List<Glyph>? _glyphs;
+
     internal static bool Find(IReadOnlyList<BreakSlice> slices, int budget, out BreakPoint point)
     {
         point = default;
-        var glyphs = Visible(slices);
+        if (budget < 1) return false;
+        var glyphs = _glyphs ??= new List<Glyph>(96);
+        CollectVisible(slices, budget + 1, glyphs);
         int top = Math.Min(budget, glyphs.Count - 1);
         if (top < 1) return false;
 
@@ -99,22 +104,26 @@ internal static class TooltipLineBreak
 
     private static BreakPoint At(Glyph g) => new(g.Slice, g.Index, g.Char == ' ');
 
-    private static List<Glyph> Visible(IReadOnlyList<BreakSlice> slices)
+    private static void CollectVisible(IReadOnlyList<BreakSlice> slices, int limit, List<Glyph> glyphs)
     {
-        var glyphs = new List<Glyph>();
+        glyphs.Clear();
         for (int i = 0; i < slices.Count; i++)
         {
             BreakSlice s = slices[i];
             if (s.NewLine) continue;
             bool tag = false;
-            for (int j = 0; j < s.Text.Length; j++)
+            string text = s.Text;
+            for (int j = 0; j < text.Length; j++)
             {
-                char c = s.Text[j];
+                char c = text[j];
                 if (c == '<') tag = true;
                 else if (c == '>') tag = false;
-                else if (!tag && !char.IsControl(c)) glyphs.Add(new Glyph(i, j, c, s.NoBreak));
+                else if (!tag && !char.IsControl(c))
+                {
+                    glyphs.Add(new Glyph(i, j, c, s.NoBreak));
+                    if (glyphs.Count >= limit) return;
+                }
             }
         }
-        return glyphs;
     }
 }

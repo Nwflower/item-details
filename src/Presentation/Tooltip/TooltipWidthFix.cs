@@ -55,22 +55,41 @@ internal static class TooltipWidthFix
         try
         {
             if (__result == null || _widthField == null) return;
+            // 原版 Build 只有在文本含 '<'（富文本标签）时才会高估 recommendedWidth；无标签直接跳过 5 路扫描。
+            if (!HasTag(__result.richTextForeground) && !HasTag(__result.richTextBackground)
+                && !HasTag(__result.nakedText)
+                && !HasTag(__result.richTextUnderline) && !HasTag(__result.richTextStrikethrough))
+                return;
+
             int visible = Visible(__result);
             if (visible <= 0) return;
-            int current = (int)_widthField.GetValue(__result)!;
+            int current = __result.recommendedWidth;
             // 只下调不上调：标签算多了才会偏宽，其它界面保持原版行为。
             if (visible < current) _widthField.SetValue(__result, visible);
         }
         catch (Exception ex) { Log.Warn("TooltipWidthFix.FixWidth", ex); }
     }
 
+    private static bool HasTag(string? text) => !string.IsNullOrEmpty(text) && text!.IndexOf('<') >= 0;
+
     /// <summary>五路文本分别取可见宽度后取最大值：它们由 RichTextElement 分别渲染，框要同时容纳。</summary>
     private static int Visible(RichText text)
     {
-        return Math.Max(
-            Math.Max(VisibleWidth(text.richTextForeground), VisibleWidth(text.richTextBackground)),
-            Math.Max(VisibleWidth(text.nakedText),
-                Math.Max(VisibleWidth(text.richTextUnderline), VisibleWidth(text.richTextStrikethrough))));
+        string? fg = text.richTextForeground;
+        int max = VisibleWidth(fg);
+        string? bg = text.richTextBackground;
+        if (!string.IsNullOrEmpty(bg) && !ReferenceEquals(bg, fg))
+            max = Math.Max(max, VisibleWidth(bg));
+        string? naked = text.nakedText;
+        if (!string.IsNullOrEmpty(naked) && !ReferenceEquals(naked, fg) && !ReferenceEquals(naked, bg))
+            max = Math.Max(max, VisibleWidth(naked));
+        string? ul = text.richTextUnderline;
+        if (!string.IsNullOrEmpty(ul) && !ReferenceEquals(ul, fg))
+            max = Math.Max(max, VisibleWidth(ul));
+        string? st = text.richTextStrikethrough;
+        if (!string.IsNullOrEmpty(st) && !ReferenceEquals(st, fg) && !ReferenceEquals(st, ul))
+            max = Math.Max(max, VisibleWidth(st));
+        return max;
     }
 
     /// <summary>

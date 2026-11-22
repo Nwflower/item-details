@@ -34,7 +34,10 @@ internal static class Loc
     /// <summary>语言码重新判定的最短间隔：换语言在 0.25 秒内生效，避免每行文案都去问一次游戏。</summary>
     private const float CodeTtlSeconds = 0.25f;
 
+    private static readonly char[] LocaleSeparators = { '-', '_' };
+
     private static string _code = "";
+    private static string _baseCode = "";
     private static float _codeAt = -1f;
 
     /// <summary>语言码 → 翻译表。加载失败或文件不存在时存空表，避免反复读盘。</summary>
@@ -55,7 +58,15 @@ internal static class Loc
             try
             {
                 string code = LocHelper.GetCurrentLocaleCode() ?? "";
-                if (code.Length > 0) _code = Normalize(code);
+                if (code.Length > 0)
+                {
+                    string normalized = Normalize(code);
+                    if (!string.Equals(normalized, _code, StringComparison.Ordinal))
+                    {
+                        _code = normalized;
+                        _baseCode = ComputeBaseLanguage(normalized);
+                    }
+                }
             }
             catch { }
             return _code;
@@ -78,7 +89,7 @@ internal static class Loc
         string squeezed = code.Replace("-", "").Replace("_", "");
         if (!string.Equals(squeezed, code, StringComparison.Ordinal)) yield return squeezed;
 
-        int cut = code.IndexOfAny(new[] { '-', '_' });
+        int cut = code.IndexOfAny(LocaleSeparators);
         if (cut > 0)
         {
             string baseCode = code.Substring(0, cut);
@@ -144,10 +155,42 @@ internal static class Loc
     }
 
     /// <summary>
-    /// 不带占位符的重载：tooltip 一帧里几十条文案都是这种，省掉每次调用分配一个空 object[]。
+    /// 不带占位符的重载：tooltip 一帧里几十条文案都是这种，省掉每次调用分配空 object[] 与格式化分支。
     /// 编译器在两种重载都可用时优先选非 params 的那个。
     /// </summary>
-    internal static string T(string key, string english) => T(key, english, EmptyArgs);
+    internal static string T(string key, string english)
+    {
+        string text = ResolveTemplate(key, english, out _);
+        return text.IndexOf('|') < 0 ? text : T(key, english, EmptyArgs);
+    }
+
+    /// <summary>单参数快速路径：文案不含复数写法时直接 string.Format，避免分配 params object[]。</summary>
+    internal static string T(string key, string english, object? arg0)
+    {
+        string text = ResolveTemplate(key, english, out string lang);
+        if (text.IndexOf('|') >= 0) return FormatWithPlural(text, english, lang, new[] { arg0! });
+        try { return string.Format(Culture, text, arg0); }
+        catch (FormatException)
+        {
+            if (english.IndexOf('|') >= 0) return FormatWithPlural(english, english, "en", new[] { arg0! });
+            try { return string.Format(Culture, english, arg0); }
+            catch (FormatException) { return english; }
+        }
+    }
+
+    /// <summary>双参数快速路径：文案不含复数写法时直接 string.Format，避免分配 params object[]。</summary>
+    internal static string T(string key, string english, object? arg0, object? arg1)
+    {
+        string text = ResolveTemplate(key, english, out string lang);
+        if (text.IndexOf('|') >= 0) return FormatWithPlural(text, english, lang, new[] { arg0!, arg1! });
+        try { return string.Format(Culture, text, arg0, arg1); }
+        catch (FormatException)
+        {
+            if (english.IndexOf('|') >= 0) return FormatWithPlural(english, english, "en", new[] { arg0!, arg1! });
+            try { return string.Format(Culture, english, arg0, arg1); }
+            catch (FormatException) { return english; }
+        }
+    }
 
     private static readonly object[] EmptyArgs = Array.Empty<object>();
 
@@ -158,8 +201,13 @@ internal static class Loc
     /// </summary>
     internal static string T(string key, string english, params object[] args)
     {
-        string text = english;
-        string lang = "en";
+        string text = ResolveTemplate(key, english, out string lang);
+        return FormatWithPlural(text, english, lang, args);
+    }
+
+    private static string ResolveTemplate(string key, string english, out string lang)
+    {
+        lang = "en";
         try
         {
             string code = Code;
@@ -169,13 +217,17 @@ internal static class Loc
                 if (table != null && table.TryGetValue(key, out string? translated)
                     && !string.IsNullOrEmpty(translated))
                 {
-                    text = translated;
-                    lang = BaseLanguage(code);
+                    lang = _baseCode;
+                    return translated;
                 }
             }
         }
         catch { }
+        return english;
+    }
 
+    private static string FormatWithPlural(string text, string english, string lang, object[] args)
+    {
         // 复数写法 {1|Tag|Tage} 要在 Format 前按各自语言的规则换成词
         if (TryFormat(Plural.Apply(text, args, lang), args, out string formatted)) return formatted;
         english = Plural.Apply(english, args, "en");
@@ -185,9 +237,12 @@ internal static class Loc
 
     /// <summary>基础语言码：zh-hans → zh，pt-br / ptbr → pt。</summary>
     private static string BaseLanguage(string code)
+        => string.Equals(code, _code, StringComparison.Ordinal) ? _baseCode : ComputeBaseLanguage(code);
+
+    private static string ComputeBaseLanguage(string code)
     {
         if (code.StartsWith("pt", StringComparison.Ordinal)) return "pt";
-        int cut = code.IndexOfAny(new[] { '-', '_' });
+        int cut = code.IndexOfAny(LocaleSeparators);
         return cut > 0 ? code.Substring(0, cut) : code;
     }
 
@@ -315,6 +370,7 @@ internal static class Loc
     {
         Tables.Clear();
         _code = "";
+        _baseCode = "";
         _codeAt = -1f;
     }
 }

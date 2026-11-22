@@ -24,7 +24,7 @@ internal static class RenderSlices
 {
 
     /// <summary>写这一行时用的样式参数；替换片段按同一组参数生成，颜色粗细与原片段一致。</summary>
-    internal readonly struct Style
+    internal readonly struct Style : IEquatable<Style>
     {
         internal readonly RenderHandler.ColorPalette Color;
         internal readonly bool Bold, Italic, Underline, Strikethrough;
@@ -44,6 +44,30 @@ internal static class RenderSlices
             Background = background;
             UnderlineColor = underlineColor;
             StrikethroughColor = strikethroughColor;
+        }
+
+        public bool Equals(Style other)
+            => Color == other.Color && Bold == other.Bold && Italic == other.Italic
+               && Underline == other.Underline && Strikethrough == other.Strikethrough
+               && Background == other.Background && UnderlineColor == other.UnderlineColor
+               && StrikethroughColor == other.StrikethroughColor;
+
+        public override bool Equals(object? obj) => obj is Style other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                int h = (int)Color;
+                h = (h * 397) ^ (Bold ? 1 : 0);
+                h = (h * 397) ^ (Italic ? 2 : 0);
+                h = (h * 397) ^ (Underline ? 4 : 0);
+                h = (h * 397) ^ (Strikethrough ? 8 : 0);
+                h = (h * 397) ^ (int)Background;
+                h = (h * 397) ^ (int)UnderlineColor;
+                h = (h * 397) ^ (int)StrikethroughColor;
+                return h;
+            }
         }
     }
 
@@ -113,6 +137,10 @@ internal static class RenderSlices
     internal static void Remove()
     {
         _slices = null;
+        SliceCacheCur.Clear();
+        SliceCachePrev.Clear();
+        WrapCacheCur.Clear();
+        WrapCachePrev.Clear();
     }
 
     // ---------------- 逻辑层：写规范输出并挂注解 ----------------
@@ -286,8 +314,8 @@ internal static class RenderSlices
         int key = wrap ? limit : -2;
         if (note.AltLimit != key)
         {
-            string body = wrap ? TextWrap.Wrap(note.Text, limit) : note.Text;
-            note.Alt = MakeSlices(ShrinkDescription ? Shrink(body) : body, note.Style);
+            string rendered = RenderDescription(note.Text, wrap ? limit : -1, ShrinkDescription);
+            note.Alt = MakeSlices(rendered, note.Style);
             note.AltLimit = key;
         }
         return note.Alt;
@@ -296,6 +324,103 @@ internal static class RenderSlices
     /// <summary>描述缩小到正文的这个比例（约小 1–2 号）。</summary>
     private const string DescriptionSize = "88%";
     private static bool ShrinkDescription => ModSettings.TooltipFormatting;
+
+    private readonly struct WrapKey : IEquatable<WrapKey>
+    {
+        internal readonly string Text;
+        internal readonly int Limit;
+        internal readonly bool Shrink;
+
+        internal WrapKey(string text, int limit, bool shrink)
+        {
+            Text = text;
+            Limit = limit;
+            Shrink = shrink;
+        }
+
+        public bool Equals(WrapKey other)
+            => Limit == other.Limit && Shrink == other.Shrink
+               && string.Equals(Text, other.Text, StringComparison.Ordinal);
+
+        public override bool Equals(object? obj) => obj is WrapKey other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                int h = StringComparer.Ordinal.GetHashCode(Text);
+                h = (h * 397) ^ Limit;
+                h = (h * 397) ^ (Shrink ? 1 : 0);
+                return h;
+            }
+        }
+    }
+
+    private readonly struct SliceKey : IEquatable<SliceKey>
+    {
+        internal readonly string Text;
+        internal readonly Style Style;
+        internal readonly bool BoldScale;
+
+        internal SliceKey(string text, Style style, bool boldScale)
+        {
+            Text = text;
+            Style = style;
+            BoldScale = boldScale;
+        }
+
+        public bool Equals(SliceKey other)
+            => BoldScale == other.BoldScale && Style.Equals(other.Style)
+               && string.Equals(Text, other.Text, StringComparison.Ordinal);
+
+        public override bool Equals(object? obj) => obj is SliceKey other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                int h = StringComparer.Ordinal.GetHashCode(Text);
+                h = (h * 397) ^ Style.GetHashCode();
+                h = (h * 397) ^ (BoldScale ? 1 : 0);
+                return h;
+            }
+        }
+    }
+
+    // 双代有界缓存：每帧 GetTooltipBasic 都会重建 RichTextBuilder 与 TextSlice，
+    // 按内容缓存折行文本与只读 TextSlice 数组，稳态悬停免掉重复折行和 new RichTextBuilder。
+    private const int CacheGenLimit = 128;
+    private static Dictionary<WrapKey, string> WrapCacheCur = new();
+    private static Dictionary<WrapKey, string> WrapCachePrev = new();
+    private static Dictionary<SliceKey, object[]> SliceCacheCur = new();
+    private static Dictionary<SliceKey, object[]> SliceCachePrev = new();
+
+    private static string RenderDescription(string text, int limit, bool shrink)
+    {
+        var key = new WrapKey(text, limit, shrink);
+        if (WrapCacheCur.TryGetValue(key, out string? cached)) return cached;
+        if (WrapCachePrev.TryGetValue(key, out cached))
+        {
+            Promote(ref WrapCacheCur, ref WrapCachePrev, key, cached);
+            return cached;
+        }
+
+        string body = limit > 0 ? TextWrap.Wrap(text, limit) : text;
+        string rendered = shrink ? Shrink(body) : body;
+        Promote(ref WrapCacheCur, ref WrapCachePrev, key, rendered);
+        return rendered;
+    }
+
+    private static void Promote<TK, TV>(ref Dictionary<TK, TV> cur, ref Dictionary<TK, TV> prev, TK key, TV value)
+        where TK : notnull
+    {
+        if (cur.Count >= CacheGenLimit)
+        {
+            prev.Clear();
+            (cur, prev) = (prev, cur);
+        }
+        cur[key] = value;
+    }
 
     /// <summary>逐行包上字号标签：折行后的每一行各自闭合，避免标签跨过换行被切成不成对的片段。</summary>
     private static string Shrink(string text)
@@ -309,12 +434,25 @@ internal static class RenderSlices
     private static object[]? DefaultMake(string text, Style style)
     {
         if (_slices == null) return null;
+        bool boldScale = false;
+        try { boldScale = style.Bold && RenderHandler.current?.windowUICanvas != null && RenderHandler.current.windowUICanvas.scaleFactor > 1f; }
+        catch { }
+
+        var key = new SliceKey(text, style, boldScale);
+        if (SliceCacheCur.TryGetValue(key, out var cached)) return cached;
+        if (SliceCachePrev.TryGetValue(key, out cached))
+        {
+            Promote(ref SliceCacheCur, ref SliceCachePrev, key, cached);
+            return cached;
+        }
+
         var scratch = new RichTextBuilder(int.MaxValue / 2);
         scratch.Add(text, style.Color, "", style.Bold, style.Italic, style.Underline, style.Strikethrough,
             style.Background, style.UnderlineColor, style.StrikethroughColor);
         if (!(_slices.GetValue(scratch) is IList list) || list.Count == 0) return null;
         var slices = new object[list.Count];
         list.CopyTo(slices, 0);
+        Promote(ref SliceCacheCur, ref SliceCachePrev, key, slices);
         return slices;
     }
 

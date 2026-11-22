@@ -88,6 +88,9 @@ internal static class TooltipPipeline
         _depth = 0;
         _estimatePrefix = null;
         _estimateLocale = null;
+        _calorieBuild = -1;
+        _calorieVanilla = null;
+        _calorieNumStr = null;
     }
 
     // ---------------- tooltip 生命周期 ----------------
@@ -560,32 +563,51 @@ internal static class TooltipPipeline
     /// 只认与原版原文完全一致的行：官方钩子在 GetTooltipBasic 内触发，其它模组写的
     /// 短行（如「保质期 120」）也会经过这里，按数字模糊匹配会把它们误改成卡路里行。
     /// </summary>
+    private static readonly char[] CalorieParenChars = { '（', '(' };
+    private static int _calorieBuild = -1;
+    private static int _calorieValue;
+    private static string? _calorieVanilla;
+    private static string? _calorieNumStr;
+
     private static bool RewriteCalorieLine(ref string text, RichTextBuilder builder)
     {
         try
         {
             var item = _current;
             if (!ModSettings.TooltipFormatting || item == null || string.IsNullOrEmpty(text)) return true;
-            if (!GameRead.IsTag(item, "CALORIE_VALUE_TAG")) return true;
 
-            int cal = 0;
-            try { cal = item.GetTagReadonly("CALORIE_VALUE_TAG").GetInt(); } catch { return true; }
-            if (cal <= 0) return true;
+            if (_calorieBuild != _buildId)
+            {
+                _calorieBuild = _buildId;
+                _calorieValue = 0;
+                _calorieVanilla = null;
+                _calorieNumStr = null;
+                if (GameRead.IsTag(item, "CALORIE_VALUE_TAG"))
+                {
+                    int c = GameRead.TagInt(item, "CALORIE_VALUE_TAG") ?? 0;
+                    if (c > 0)
+                    {
+                        _calorieValue = c;
+                        _calorieNumStr = c.ToString();
+                        string key = GameRead.IsTag(item, "MEAT_FOOD_TAG") ? "mech_food_calories_meat" : "mech_food_calories";
+                        try { _calorieVanilla = " " + LocHelper.GetLocalizedMechanic(key, c); } catch { _calorieVanilla = null; }
+                    }
+                }
+            }
+            if (_calorieVanilla == null || !string.Equals(text, _calorieVanilla, StringComparison.Ordinal)) return true;
 
-            if (text.IndexOf(cal.ToString(), StringComparison.Ordinal) < 0) return true;
-            string key = GameRead.IsTag(item, "MEAT_FOOD_TAG") ? "mech_food_calories_meat" : "mech_food_calories";
-            string vanilla;
-            try { vanilla = " " + LocHelper.GetLocalizedMechanic(key, cal); } catch { return true; }
-            if (!string.Equals(text, vanilla, StringComparison.Ordinal)) return true;
-            int idx = text.IndexOf(cal.ToString(), StringComparison.Ordinal);
+            int cal = _calorieValue;
+            string numStr = _calorieNumStr!;
+            int idx = text.IndexOf(numStr, StringComparison.Ordinal);
+            if (idx < 0) return true;
 
             // 单位后缀 = 数字之后、行尾之前的部分（去掉首尾空白）
-            string tail = text.Substring(idx + cal.ToString().Length).Trim();
+            string tail = text.Substring(idx + numStr.Length).Trim();
             if (tail.Length > 6) return true;            // 不是纯卡路里行
             if (tail.Length == 0) tail = Loc.T("calorie.unit", "kcal");
 
             // 去掉后缀里的括号补充（如「（肉类）」），比率只用核心单位
-            int cut = tail.IndexOfAny(new[] { '（', '(' });
+            int cut = tail.IndexOfAny(CalorieParenChars);
             string core = cut > 0 ? tail.Substring(0, cut).Trim() : tail;
             if (core.Length == 0) core = tail;
 
@@ -726,21 +748,17 @@ internal static class TooltipPipeline
     /// <summary>与原版同一条件：BOUGHT_PRICE_TAG 非 0 才会写进价行。</summary>
     private static bool HasBuyPrice(GameItem item) => BuyPrice(item) != 0;
 
-    /// <summary>粗略显示宽度：CJK/全角算 2，其余算 1（用于判断是否会超出 tooltip 宽度）。</summary>
+    /// <summary>粗略显示宽度：CJK/全角算 2，其余算 1（用于判断是否会超出 tooltip 宽度），跳过富文本标签。</summary>
     private static int DisplayWidth(string s)
     {
         int w = 0;
-        foreach (char c in s)
+        bool inTag = false;
+        for (int i = 0; i < s.Length; i++)
         {
-            if (c == '<') break;                 // 遇到富文本标签就不再计（后续都是标记）
+            char c = s[i];
+            if (c == '<') { inTag = true; continue; }
+            if (inTag) { if (c == '>') inTag = false; continue; }
             w += (c >= 0x2E80) ? 2 : 1;
-        }
-        // 含标签时按去掉标签后的文本重算
-        if (s.IndexOf('<') >= 0)
-        {
-            string plain = System.Text.RegularExpressions.Regex.Replace(s, "<[^>]*>", "");
-            w = 0;
-            foreach (char c in plain) w += (c >= 0x2E80) ? 2 : 1;
         }
         return w;
     }

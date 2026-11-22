@@ -67,6 +67,9 @@ internal static class ContentsGrid
     private static Vector2 _builtSize;
     private static RectTransform? _box;
     private static int _boxTextHash;
+    private static RectTransform? _canvasSource;
+    private static RectTransform? _canvasRoot;
+    private static readonly Vector3[] Corners = new Vector3[4];
 
     // 兼容旧调用方（传 List 而不是快照）：同一份列表实例只建一次快照。
     private static List<GameItem>? _listSnapshotKey;
@@ -127,6 +130,8 @@ internal static class ContentsGrid
         _builtParent = null;
         _builtLocale = "";
         _box = null;
+        _canvasSource = null;
+        _canvasRoot = null;
         _listSnapshotKey = null;
         _listSnapshotValue = null;
     }
@@ -248,9 +253,11 @@ internal static class ContentsGrid
             var placeBox = PlacementBox(__instance, tooltipRect, _box);
             Place(tooltipRect, placeBox, parent);
             // 原版窗口每帧都会置顶，贴着它时得跟着压上去；贴第三方锚点时在它旁边，
-            // 不用每帧抢最上层，不然锚点那边也置顶的话两边每帧来回换
-            if (ReferenceEquals(placeBox, _box)) _panel.transform.SetAsLastSibling();
-            _panel.SetActive(true);
+            // 不用每帧抢最上层，不然锚点那边也置顶的话两边每帧来回换；已在最末位时不重复调用避免标脏 Canvas。
+            if (ReferenceEquals(placeBox, _box)
+                && _panel.transform.GetSiblingIndex() != parent.childCount - 1)
+                _panel.transform.SetAsLastSibling();
+            if (!_panel.activeSelf) _panel.SetActive(true);
         }
         catch (Exception ex)
         {
@@ -268,7 +275,7 @@ internal static class ContentsGrid
 
     private static void Hide()
     {
-        try { if (_panel != null) _panel.SetActive(false); } catch { }
+        try { if (_panel != null && _panel.activeSelf) _panel.SetActive(false); } catch { }
     }
 
     // ---------------- 数据 ----------------
@@ -397,7 +404,7 @@ internal static class ContentsGrid
     {
         RectTransform? best = null;
         float bestArea = 0f;
-        var corners = new Vector3[4];
+        var corners = Corners;
         foreach (var img in win.GetComponentsInChildren<Image>(false))
         {
             if (img == null || !img.enabled || img.color.a < 0.01f || img.transform.IsChildOf(tmp.transform)) continue;
@@ -421,7 +428,7 @@ internal static class ContentsGrid
         var parts = new List<FramePart>();
         try
         {
-            var corners = new Vector3[4];
+            var corners = Corners;
             box.GetWorldCorners(corners);
             Vector3 boxMin = corners[0], boxMax = corners[2];
             float boxW = boxMax.x - boxMin.x, boxH = boxMax.y - boxMin.y;
@@ -481,7 +488,7 @@ internal static class ContentsGrid
     private static void Place(RectTransform tooltipRect, RectTransform box, Transform parent)
     {
         if (_panel == null) return;
-        var corners = new Vector3[4];
+        var corners = Corners;
         box.GetWorldCorners(corners);
         Vector3 bl = parent.InverseTransformPoint(corners[0]);
         Vector3 tr = parent.InverseTransformPoint(corners[2]);
@@ -499,15 +506,22 @@ internal static class ContentsGrid
         if (y - h < screen.yMin) y = screen.yMin + h;
         if (y > screen.yMax) y = screen.yMax;
 
-        _panel.transform.localPosition = new Vector3(Mathf.Round(x), Mathf.Round(y), 0f);
+        var targetPos = new Vector3(Mathf.Round(x), Mathf.Round(y), 0f);
+        if ((_panel.transform.localPosition - targetPos).sqrMagnitude > 0.0025f)
+            _panel.transform.localPosition = targetPos;
     }
 
     private static Rect ScreenRect(RectTransform tooltipRect, Transform parent)
     {
-        var canvas = tooltipRect.GetComponentInParent<Canvas>();
-        var root = canvas != null ? canvas.rootCanvas.transform as RectTransform : null;
+        if (!ReferenceEquals(_canvasSource, tooltipRect) || _canvasRoot == null)
+        {
+            _canvasSource = tooltipRect;
+            var canvas = tooltipRect.GetComponentInParent<Canvas>();
+            _canvasRoot = canvas != null ? canvas.rootCanvas.transform as RectTransform : null;
+        }
+        var root = _canvasRoot;
         if (root == null) return new Rect(float.MinValue / 4, float.MinValue / 4, float.MaxValue / 2, float.MaxValue / 2);
-        var corners = new Vector3[4];
+        var corners = Corners;
         root.GetWorldCorners(corners);
         Vector3 a = parent.InverseTransformPoint(corners[0]);
         Vector3 b = parent.InverseTransformPoint(corners[2]);

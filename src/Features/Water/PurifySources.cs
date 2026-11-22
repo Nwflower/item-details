@@ -109,7 +109,7 @@ internal static class PurifySources
         var r = new Report();
 
         List<GameItem>? items;
-        try { items = EmporiumEntry.Instance?.GetAllOwnedItems(); }
+        try { items = OwnedInventorySnapshot.Get(); }
         catch (Exception ex)
         {
             Log.Warn("PurifySources.Owned", ex);
@@ -258,6 +258,7 @@ internal static class PurifySources
     {
         _cached = null;
         _cachedAt = float.MinValue;
+        OwnedInventorySnapshot.Invalidate();
     }
 
     /// <summary>清掉拥有物缓存与嗅探结论；Mod 停用/重启用时由调用方触发。</summary>
