@@ -191,6 +191,7 @@ public sealed partial class ModEntry : IMod
         Patch("ContextMenuScan", ContextMenuScan.Install);
         Patch("TooltipPipeline", TooltipPipeline.Install);
         Patch("MachineBattery", MachineBatteryInfo.Install);
+        Patch("BatteryEnergy", BatteryEnergyLine.Install);
         Patch("MachineSpeed", MachineSpeedLine.Install);
         Patch("MachineHydroponic", MachineHydroponicLine.Install);
         Patch("ProbeDestroyGuard", ProbeDestroyGuard.Install);
@@ -247,6 +248,7 @@ public sealed partial class ModEntry : IMod
         Quiet(MachineInterior.Stop);
         Quiet(ModuleStatEffects.Stop);
         Quiet(ScannerInventory.Stop);
+        Quiet(AnimalGeneRecords.Stop);
     }
 
     public void OnDisable()

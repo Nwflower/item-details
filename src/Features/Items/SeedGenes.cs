@@ -12,8 +12,9 @@ namespace ItemDetails;
 /// 这里整体换成两列写法：性状名（带等级）、效果、来源/状态。
 /// 等级默认写阿拉伯数字，设置里关掉「基因等级使用阿拉伯数字」就改用原版
 /// <c>PlantGeneticsHelper.RankLabel</c>（I、II、III…）。
-/// 规范文本逐行等于原版文字，只有一处合并：固有降级的性状，原版会另起一行写「X（已移除）」，
-/// 这里并进本行的「固有(2→1)」，既不再出现「又在又不在」的两行，也不用把这段信息只挂在渲染层。
+/// 规范文本逐行等于原版文字，只有固有等级被编辑改过的性状例外：降级的原版会另起一行写「X（已移除）」，
+/// 这里并进本行的「固有(2→1)」；升级的原版不标，这里同样补「固有(2→3)」，
+/// 既不再出现「又在又不在」的两行，也不用把这段信息只挂在渲染层。
 /// 列位置只在渲染层；出错时让原方法照常运行。
 /// </summary>
 internal static class SeedGenes
@@ -111,26 +112,28 @@ internal static class SeedGenes
             {
                 int innateRank = plant.GetInnateRank(trait.id);
                 bool innate = innateRank >= rank;
-                // 固有 2 级、现在只剩 1 级：原版在同一行标「固有」，再另起一行写「已移除」，
-                // 读起来像又在又不在。这里把两者合并成注记「固有(2→1)」，并写进规范文本。
-                bool lowered = !trait.locked && innateRank > rank && rank > 0;
-                string? loweredNote = lowered
+                // 固有等级被编辑改过（降级或升级）：降级时原版在同一行标「固有」，再另起一行写「已移除」，
+                // 读起来像又在又不在；升级时原版什么都不标。两个方向都合并成注记「固有(2→1)」「固有(2→3)」，
+                // 并写进规范文本。完全移除（0 级）不在此列，仍单列删除线行。
+                bool shifted = !trait.locked && innateRank > 0 && rank > 0 && innateRank != rank;
+                // 词条名沿用降级时的旧名，文本本身不分方向，升级同样适用。
+                string? shiftedNote = shifted
                     ? Loc.T("seed.innate_lowered", "Innate ({0}→{1})", RankText(innateRank), RankText(rank)) : null;
                 bool usable = PlantGeneticsHelper.IsTraitUsable(item, trait, out _);
                 string name = SeedInfo.LocalizeInfusion(trait, trait.displayName);
                 if (trait.maxRank > 1) name += " " + RankText(rank);
                 string effect = SeedInfo.LocalizeInfusion(trait, PlantGeneticsHelper.DescribeEffect(trait, rank));
 
-                // 规范文本：原版同一行（标签带「（固有）」等后缀）；降级的用合并注记代替「（固有）」后缀
+                // 规范文本：原版同一行（标签带「（固有）」等后缀）；固有等级变过的用合并注记代替「（固有）」后缀
                 string label = name;
                 if (trait.locked) label = PlantGeneticsText.OriginLocked(label);
-                else if (lowered) label += GroupNote(loweredNote!);
+                else if (shifted) label += GroupNote(shiftedNote!);
                 else if (innate) label = PlantGeneticsText.OriginInnate(label);
                 if (!usable) label = PlantGeneticsText.NoEffectSuffix(label);
 
                 var notes = new List<string>();
                 if (trait.locked) notes.Add(Tag(PlantGeneticsText.OriginLocked));
-                else if (lowered) notes.Add(loweredNote!);
+                else if (shifted) notes.Add(shiftedNote!);
                 else if (innate) notes.Add(Tag(PlantGeneticsText.OriginInnate));
                 if (!usable) notes.Add(Tag(PlantGeneticsText.NoEffectSuffix));
 
@@ -259,7 +262,7 @@ internal static class SeedGenes
     }
 
     /// <summary>
-    /// 降级注记写成「括号尾组」。美化只把行尾那一组括号右对齐成一列（原版「（固有）」走的就是这条路），
+    /// 固有等级变化注记写成「括号尾组」。美化只把行尾那一组括号右对齐成一列（原版「（固有）」走的就是这条路），
     /// 注记散在名称中间会被它整条并进标签。本地化模板自带的括号去掉只留一组：
     /// 中文用全角括号并紧贴名称，西文用半角括号并隔一格。
     /// </summary>

@@ -198,6 +198,52 @@ try {
         Check ($genesSnapshot.Contains('text:　31.5:LightCyan') -and $genesSnapshot.Contains('text:28.5:LightCyan')) 'alleles on the vanilla five-percent boundaries remain cyan'
         Check ($animal.modifiedState.dict.Count -eq 16) 'animal gene preview does not write tags'
 
+        # 已拥有最优等位基因标金：4 只同种起染 S 级金色（13938487），3 只仍用原版对比色。
+        # 离线没有原生时钟，AnimalGeneRecords.Refresh 直接降级返回，注入的分组缓存不会被覆盖。
+        $records = $provider.GetType('ItemDetails.AnimalGeneRecords')
+        $bySpecies = $records.GetField('BySpecies',$flags)
+        $fb = [AnimalSpecies]::Rat.geneticBaseValues['ANIMAL_FERTILITY_TAG']
+        $ratList = [Collections.Generic.List[GameItem]]::new()
+        $ratList.Add($animal)
+        foreach ($pair in @(@(1.10,0.80), @(1.20,0.60), @(0.90,1.24))) {
+            $r = [Runtime.CompilerServices.RuntimeHelpers]::GetUninitializedObject([GameItemElement])
+            $r.modifiedState = [TagSystem]::new()
+            foreach ($id in [AnimalSpecies]::Rat.geneticTraitIDs) {
+                foreach ($side in @('A','B')) {
+                    $key = $id + '_ALLELE_' + $side
+                    $t = [TagState]::new($key,$key)
+                    $t.valueEnabled = $true
+                    $t.valueFloat = $animal.modifiedState.dict[$key].valueFloat
+                    $r.modifiedState.dict.Add($key,$t)
+                }
+            }
+            $r.modifiedState.dict['ANIMAL_FERTILITY_TAG_ALLELE_A'].valueFloat = $fb * [single]$pair[0]
+            $r.modifiedState.dict['ANIMAL_FERTILITY_TAG_ALLELE_B'].valueFloat = $fb * [single]$pair[1]
+            $ratList.Add($r)
+        }
+        # readonly 静态字段不能 SetValue：取出现有字典实例，清空后注入（与生产代码 Clear 模式一致）。
+        $cache = $bySpecies.GetValue($null)
+        $cache.Clear()
+        $cache.Add([AnimalSpecies]::Rat, $ratList)
+        $goldBuilder = [RichTextBuilder]::new(40)
+        Check ($writeGenes.Invoke($null,@($goldBuilder,$animal,[AnimalSpecies]::Rat))) 'owned-best gold: table still writes with four rats'
+        $goldSnapshot = $probe::Canonical($goldBuilder)
+        $fa = ($fb * [single]1.25).ToString('0.##', [Globalization.CultureInfo]::InvariantCulture)
+        Check ($goldSnapshot.Contains("text:　$fa`:13938487")) 'owned-best allele takes the S-grade gold at four rats'
+        # 越低越好的性状按最小值标金：饥饿率 B（0.70×基线）金，A（1.25×基线）仍原版红。
+        $hb = [AnimalSpecies]::Rat.geneticBaseValues['ANIMAL_HUNGER_RATE_TAG']
+        $hbBest = ($hb * [single]0.70).ToString('0.##', [Globalization.CultureInfo]::InvariantCulture)
+        $hbWorst = ($hb * [single]1.25).ToString('0.##', [Globalization.CultureInfo]::InvariantCulture)
+        Check ($goldSnapshot.Contains("text:$hbBest`:13938487") -and $goldSnapshot.Contains("text:　$hbWorst`:LightRed")) 'lower-is-better trait golds its minimum, not its maximum'
+        Check ($animal.modifiedState.dict.Count -eq 16) 'owned-best gold does not write tags'
+        $ratList.RemoveAt(3)
+        $plainBuilder = [RichTextBuilder]::new(40)
+        Check ($writeGenes.Invoke($null,@($plainBuilder,$animal,[AnimalSpecies]::Rat))) 'owned-best gold: table still writes with three rats'
+        $plainSnapshot = $probe::Canonical($plainBuilder)
+        Check ($plainSnapshot.Contains("text:　$fa`:Green") -and -not $plainSnapshot.Contains("text:　$fa`:13938487") -and
+            $plainSnapshot.Contains("text:$hbBest`:Green")) 'below four rats the alleles keep their vanilla colors'
+        $records.GetMethod('Stop',$flags).Invoke($null, $null)
+
         $coin = [Runtime.CompilerServices.RuntimeHelpers]::GetUninitializedObject([GameItemElement])
         $coin.identifier = 'gamblers_coin'
         $health = [Runtime.CompilerServices.RuntimeHelpers]::GetUninitializedObject([HealthData])
@@ -220,6 +266,30 @@ try {
         $health.liquidLuckDaysLeft = 0
         $expired = $readLuck.Invoke($null,@($health,[single]4))
         Check ($expired.Item1 -eq 15 -and $expired.Item4 -eq 0) 'expiring Liquid Luck refreshes before the cache interval'
+
+        # 电池物品能量行：有阵列充入时接管原版「能源状态」，写成 (40+2/100kJ)；无相邻阵列不接管。
+        $batteryLine = $provider.GetType('ItemDetails.BatteryEnergyLine')
+        $bat = [Runtime.CompilerServices.RuntimeHelpers]::GetUninitializedObject([GameItemElement])
+        $bat.modifiedState = [TagSystem]::new()
+        $batTag = [TagState]::new('power_source_item','power_source_item')
+        $batTag.valueEnabled = $true
+        $bat.modifiedState.dict.Add('power_source_item',$batTag)
+        foreach ($pair in @(@('power_source_item_energy',40), @('power_source_item_max_energy',100), @('power_source_item_recharge',3))) {
+            $t = [TagState]::new($pair[0],$pair[0])
+            $t.valueEnabled = $true
+            $t.valueInt = $pair[1]
+            $bat.modifiedState.dict.Add($pair[0],$t)
+        }
+        $batBuilder = [RichTextBuilder]::new(40)
+        $batteryLine.GetMethod('Write',$flags).Invoke($null,@($batBuilder,$bat,40,100,2))
+        $batSnapshot = $probe::Canonical($batBuilder)
+        Check ($batSnapshot.Contains('(40+2/100kJ)')) 'battery energy line folds array charge into the amount'
+        Check ($probe::Runs($batBuilder).Contains('chargePerNight=2')) 'battery energy section carries chargePerNight'
+        # 离线未加载本地化表时 GetLocalizedMechanic 回退键名；两种情形都算保留了自充电行
+        Check ($batSnapshot.Contains('Self Recharging (3kJ)') -or $batSnapshot.Contains('mech_power_self_recharge')) 'battery self-recharge line is preserved'
+        $store.isPowerOn = $true
+        Check ($batteryLine.GetMethod('Prefix',$flags).Invoke($null,@([RichTextBuilder]::new(40),$bat))) 'battery without adjacent array keeps the vanilla tooltip'
+        $store.isPowerOn = $false
     }
     finally { $storeField.SetValue($null,$previousStore) }
 

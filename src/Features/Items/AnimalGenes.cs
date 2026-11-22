@@ -7,10 +7,18 @@ using Palette = RenderHandler.ColorPalette;
 
 namespace ItemDetails;
 
-/// <summary>基因扫描时替换原版动物提示中的六条性状行，保留其余养殖信息。</summary>
+/// <summary>
+/// 基因扫描时替换原版动物提示中的六条性状行，保留其余养殖信息。
+/// 拥有 4 只及以上同种动物时，该性状已拥有个体中按有利方向的最优等位基因染成 S 级金色
+/// （越高越好取最大、越低越好取最小；已拥有个体快照见 <see cref="AnimalGeneRecords"/>）。
+/// </summary>
 internal static class AnimalGenes
 {
     private const string AlleleSeparator = " / ";
+    /// <summary>S 级评级与「已拥有最优等位基因」共用这一种金色。</summary>
+    private const Palette Gold = (Palette)0xD4AF37;
+    /// <summary>拥有 4 只及以上同种动物才标金；再少没有比较意义，仍用原版对比色。</summary>
+    private const int MinOwnedForGold = 4;
     private static readonly Func<string, float, float, Palette>? StatColor = BindStatColor();
     // 旧版模组扫描器会把 OpCode 的比较运算符误判为动态代码。
     private static readonly EqualityComparer<OpCode> OpcodeComparer = EqualityComparer<OpCode>.Default;
@@ -115,6 +123,10 @@ internal static class AnimalGenes
             if (species.geneticTraitIDs == null || species.geneticBaseValues == null)
                 return false;
 
+            // 拥有 4 只及以上同种动物时，把该性状已拥有个体中的最优等位基因标成 S 级金色。
+            var owned = AnimalGeneRecords.Owned(species);
+            bool goldMax = owned.Count >= MinOwnedForGold;
+
             var rows = new (string Label, string Value,
                 (string Text, Palette Color, char Grade) A, (string Text, Palette Color, char Grade) B)[Traits.Length];
             for (int i = 0; i < Traits.Length; i++)
@@ -129,10 +141,17 @@ internal static class AnimalGenes
                 float expression = GeneticHelper.GetExpressedValue(item, id);
                 if (!float.IsFinite(expression)) return false;
                 bool higher = !HusbandryHelper.StatHigherIsBetter.TryGetValue(id, out bool direction) || direction;
+                Palette colorA = StatColor(id, a, baseline);
+                Palette colorB = StatColor(id, b, baseline);
+                if (goldMax && TryOwnedBest(owned, id, higher, out float best))
+                {
+                    if (a == best) colorA = Gold;
+                    if (b == best) colorB = Gold;
+                }
                 // 繁殖力置底：其余六项保持原版顺序在前
                 rows[i == 0 ? Traits.Length - 1 : i - 1] = (TraitLabel(key, fallback), Number(expression) + (i == 0 ? "%" : ""),
-                    (Number(a), StatColor(id, a, baseline), Grade(a, baseline, higher)),
-                    (Number(b), StatColor(id, b, baseline), Grade(b, baseline, higher)));
+                    (Number(a), colorA, Grade(a, baseline, higher)),
+                    (Number(b), colorB, Grade(b, baseline, higher)));
             }
 
             Write(builder, item, rows);
@@ -221,11 +240,29 @@ internal static class AnimalGenes
 
     private static Palette GradeColor(char grade) => grade switch
     {
-        'S' => (Palette)0xD4AF37,
+        'S' => Gold,
         'A' => Palette.LightGreen,
         'B' => Palette.Gray,
         _ => Palette.LightRed,
     };
+
+    /// <summary>
+    /// 该性状在已拥有个体中按有利方向的最优等位基因（A、B 两条都算）：
+    /// 越高越好取最大，越低越好取最小。只读标签，不写入；
+    /// 列表里没有任何可读等位基因时返回 false。并列最优同样算最优。
+    /// </summary>
+    internal static bool TryOwnedBest(List<GameItem> owned, string traitId, bool higherIsBetter, out float best)
+    {
+        best = higherIsBetter ? float.NegativeInfinity : float.PositiveInfinity;
+        foreach (var other in owned)
+        {
+            if (TryAllele(other, traitId + GeneticHelper.ALLELE_A_SUFFIX, out float a))
+                best = higherIsBetter ? Math.Max(best, a) : Math.Min(best, a);
+            if (TryAllele(other, traitId + GeneticHelper.ALLELE_B_SUFFIX, out float b))
+                best = higherIsBetter ? Math.Max(best, b) : Math.Min(best, b);
+        }
+        return higherIsBetter ? best > float.NegativeInfinity : best < float.PositiveInfinity;
+    }
 
     private static string Number(float value) => value.ToString("0.##", Loc.Culture);
 

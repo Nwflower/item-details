@@ -9,6 +9,8 @@ namespace ItemDetails;
 /// 机器能量行：把原版「所需能量：8/天 （基础：10/天）」与电池余量压成一行
 ///   `耗能：10 → 8/天 ▇▇▇ 22/25kJ (4天)`
 /// 基础值灰色；当前值比基础低绿、高红，不变时只写当前值；天数按可运行天数着色。
+/// 相邻能量阵列（powerblock）今晚会充电时，电池段写成「22+2/25kJ」，与充能器同一写法；
+/// 天数仍按剩余电量保守计算，不含充入。
 ///
 /// 原版在 CreateMachineryTooltip 里先 Add("所需能量")，耗能变化时再 Add("X/天")，
 /// 最后 AddLine 结束能量块。这里跟踪这次构建：吞掉标签与数值段，在那次 AddLine 处改写出整行。
@@ -179,7 +181,7 @@ internal static class MachineBatteryInfo
 
         int headLength = 0;
         foreach (var part in head) headLength += ProgressBarStyle.VisibleLength(part.Text);
-        var battery = Collect(machine, out int energy, out int maxEnergy, out int days);
+        var battery = Collect(machine, out int energy, out int maxEnergy, out int days, out int charge);
         if (battery == null)
         {
             output.RequireWidth(ProgressBarStyle.WidthForLine(headLength));
@@ -192,6 +194,7 @@ internal static class MachineBatteryInfo
         output.Field("remaining", energy);
         output.Field("maxEnergy", maxEnergy);
         output.Field("days", days);
+        if (charge > 0) output.Field("chargePerNight", charge);
         // 条画的是剩余/最大电量；尾部是按可运行天数着色的「22/25kJ (4天)」。
         // 头部已由上面的 Direct 逐段写出，这里只画条与尾部：TooltipLine 的 Text 必须传空，
         // 否则 AddInlineBarLine/AddBarLine 会把头部再写一遍（实测「耗能 4/天」出现两次）。
@@ -204,8 +207,11 @@ internal static class MachineBatteryInfo
             + ProgressBarStyle.VisibleLength(tail)));
         foreach (var part in head) output.Direct(part.Text, part.Color);
         output.Direct(" ", RenderHandler.ColorPalette.LightCyan);
-        output.Direct(new TooltipLine("", (float)energy / maxEnergy, EnergyBarLength,
-            tail, RenderHandler.ColorPalette.LightCyan, RenderHandler.ColorPalette.VeryDarkCyan));
+        var barLine = new TooltipLine("", (float)energy / maxEnergy, EnergyBarLength,
+            tail, RenderHandler.ColorPalette.LightCyan, RenderHandler.ColorPalette.VeryDarkCyan);
+        // 今晚充入的「+N」画成灰色，与充能器电池行同一写法；+N 已在规范文本里
+        if (charge > 0) barLine = barLine.WithTailRender(MachineAdapters.RechargeTailRender(tail, charge));
+        output.Direct(barLine);
         // inline-bar 已收行，不能再追加 break。
         output.Emit();
     }
@@ -237,9 +243,9 @@ internal static class MachineBatteryInfo
     /// 电池段：剩余/最大 kJ 与可运行天数。普通电池才返回非空。
     /// 上限读不到或为 0 时只写剩余量，条的比例记 0（调用处会退化成空条）。
     /// </summary>
-    private static TooltipLine? Collect(GameItem? item, out int energy, out int maxEnergy, out int days)
+    private static TooltipLine? Collect(GameItem? item, out int energy, out int maxEnergy, out int days, out int charge)
     {
-        energy = maxEnergy = days = 0;
+        energy = maxEnergy = days = charge = 0;
         if (item == null) return null;
         try
         {
@@ -258,13 +264,16 @@ internal static class MachineBatteryInfo
             if (drawn <= 0) return null;
 
             days = energy / drawn;
+            charge = ArrayChargeGain(item, battery, energy, maxEnergy);
             var color = days >= 3 ? RenderHandler.ColorPalette.LightGreen
                       : days >= 1 ? RenderHandler.ColorPalette.LightYellow
                       : RenderHandler.ColorPalette.LightRed;
 
+            // 有阵列充入时电量写成「22+2」，与充能器电池行同一写法；+N 进规范文本，不只挂渲染层
+            string amount = charge > 0 ? energy + "+" + charge : energy.ToString();
             return new TooltipLine(maxEnergy > 0
-                ? Loc.T("machine.energy_battery", " {0}/{1}kJ ({2} {2|day|days})", energy, maxEnergy, days)
-                : Loc.T("machine.energy_left", " {0}kJ, {1} {1|day|days}", energy, days),
+                ? Loc.T("machine.energy_battery", " {0}/{1}kJ ({2} {2|day|days})", amount, maxEnergy, days)
+                : Loc.T("machine.energy_left", " {0}kJ, {1} {1|day|days}", amount, days),
                 color);
         }
         catch (Exception ex)
@@ -295,5 +304,46 @@ internal static class MachineBatteryInfo
     }
 
     /// <summary>能量行末尾的说明：剩余能量 + 按当前每日耗能向下取整的可运行天数。</summary>
-    internal static TooltipLine? Collect(GameItem? item) => Collect(item, out _, out _, out _);
+    internal static TooltipLine? Collect(GameItem? item) => Collect(item, out _, out _, out _, out _);
+
+    /// <summary>
+    /// 能量阵列（powerblock）今晚给这台机器的电池充多少。原版夜间回调对相邻物品逐个充电：
+    /// 商店通电时每座 2 点，商业用电解锁后 4 点（FurnitureItemDirectory.CreatePowerBlock →
+    /// FindAdjacentType → MachineHelper.RechargeMachineBattery → PowerHelper.ChargeBattery）。
+    /// 只对带 MACHINE_RECHARGABLE_TAG 的机器成立；一次性电池不充，停电事件期间不充。
+    /// </summary>
+    private static int ArrayChargeGain(GameItem machine, GameItem? battery, int energy, int maxEnergy)
+    {
+        try
+        {
+            if (battery == null || maxEnergy <= energy) return 0;
+            if (!GameRead.IsTag(machine, "MACHINE_RECHARGABLE_TAG")) return 0;
+            if (PowerHelper.IsDisposablePowerSource(battery)) return 0;
+            return AdjacentArrayCharge(machine, energy, maxEnergy);
+        }
+        catch { return 0; }
+    }
+
+    /// <summary>
+    /// 相邻能量阵列今晚充入的公共口径：商店通电、非停电事件，每座 2 点（商业用电 4 点），
+    /// 多座加总后按电池上限截断；读不到任何前提时返回 0。机器与散放电池共用——
+    /// 散放电池由 CreatePowerBlock 直接 ChargeBattery，不经 RechargeMachineBattery，
+    /// 但通电/停电/费率/相邻判定完全相同。调用方先排除一次性电池、电流转换器与超科技电池。
+    /// </summary>
+    internal static int AdjacentArrayCharge(GameItem item, int energy, int maxEnergy)
+    {
+        try
+        {
+            if (maxEnergy <= energy) return 0;
+            if (PlayerStore.Instance == null || !PlayerStore.Instance.isPowerOn) return 0;
+            var events = StoreStation.Instance?.storeEventManager;
+            if (events != null && events.IsBlackoutEventActive() && events.IsPlayerAffectedByBlackout()) return 0;
+            int rate = NetworkUpgrade.IsCommercialPowerUnlocked() ? 4 : 2;
+            int total = 0;
+            foreach (var adj in item.FindAdjacentType<GameItem>())
+                if (adj != null && adj.identifier == "powerblock") total += rate;
+            return Math.Clamp(total, 0, maxEnergy - energy);
+        }
+        catch { return 0; }
+    }
 }

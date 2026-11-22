@@ -21,8 +21,8 @@ namespace ItemDetails;
 /// 归属：**只做本次接待**。收到 "---" 或 PlayerStore.currentClientInstance 换实例就清空，
 /// 不按 identifier 归档、不写盘——玩家要的是"这人刚才说了什么"，不是跨天档案。
 ///
-/// 显示：借用游戏自带的 CustomUIManager 悬停提示（跟鼠标、自动折行、360 宽上限），
-/// 不另建窗口，也就不会盖住店内的对话气泡。
+/// 显示：卡片照搬游戏的顾客对话框样式（名字标签 + 正文气泡，见 CustomerHistoryCard），
+/// 跟着鼠标走；对话管理器不在或克隆失败时退回 CustomUIManager 的共享悬停提示。
 /// 命中判定读 Interactable.currentHoveringInteractable（悬停时游戏自己置位），
 /// 通过 StoreUIManager.clientGameObject 认出顾客本体——不往顾客身上挂组件；
 /// 这个静态字段会残留（见 IsHoveringClient），所以再用鼠标位置的射线复核一次。
@@ -136,30 +136,31 @@ internal static class CustomerHistory
         catch { return false; }
     }
 
-    /// <summary>拼卡片正文；每次悬停都重新取，顾客换人后内容立刻跟着换。</summary>
-    internal static string BuildCard()
+    /// <summary>拼卡片正文（不含名字）；每次悬停都重新取，顾客换人后内容立刻跟着换。</summary>
+    internal static string BuildBody()
     {
+        if (Lines.Count == 0) return Loc.T("history.empty", "No dialogue yet.");
+
         var sb = new StringBuilder(512);
-        sb.Append("<color=#FFD166>").Append(ClientName()).Append("</color>");
-
-        if (Lines.Count == 0)
-        {
-            sb.Append('\n').Append(Loc.T("history.empty", "No dialogue yet."));
-            return sb.ToString();
-        }
-
         int shown = Math.Min(ShowLines, Lines.Count);
         int hidden = Lines.Count - shown;
         if (hidden > 0)
-            sb.Append('\n').Append(Loc.T("history.earlier", "…{0} earlier {0|line|lines}", hidden));
+            sb.Append(Loc.T("history.earlier", "…{0} earlier {0|line|lines}", hidden)).Append('\n');
 
         for (int i = Lines.Count - shown; i < Lines.Count; i++)
-            sb.Append('\n').Append(Lines[i]);
+        {
+            if (i > Lines.Count - shown) sb.Append('\n');
+            sb.Append(Lines[i]);
+        }
 
         return sb.ToString();
     }
 
-    private static string ClientName()
+    /// <summary>退回共享悬停提示时用：名字染色放第一行，下面接正文。</summary>
+    internal static string BuildTooltip() =>
+        "<color=#FFD166>" + ClientName() + "</color>\n" + BuildBody();
+
+    internal static string ClientName()
     {
         try
         {
@@ -185,8 +186,13 @@ internal sealed class CustomerHistoryTicker : MonoBehaviour
     private string _shown = "";
     private float _reshowAt;
 
+    private readonly CustomerHistoryCard _card = new();
+    private bool _cardBroken;   // 卡片出过异常：本局不再尝试，直接用共享悬停提示
+
     private void Update()
     {
+        if (_card.Visible) FollowCard();   // 卡片要跟手：每帧摆位置，与游戏的悬停提示一致
+
         _timer += Time.deltaTime;
         if (_timer < PollInterval) return;
         _timer = 0f;
@@ -272,14 +278,61 @@ internal sealed class CustomerHistoryTicker : MonoBehaviour
         }
     }
 
+    /// <summary>卡片挂在对话框所在的画布下，不随本物体销毁，要自己收。</summary>
+    private void OnDestroy()
+    {
+        try { _card.Dispose(); } catch { }
+    }
+
     private void Show()
+    {
+        if (!_cardBroken)
+        {
+            bool onCard = false;
+            try { onCard = _card.TryShow(CustomerHistory.ClientName(), CustomerHistory.BuildBody()); }
+            catch (Exception ex) { BreakCard(ex); }
+
+            if (onCard)
+            {
+                HideTooltip();   // 刚从退回路径切过来时，共享提示里还挂着上一次的内容
+                return;
+            }
+            _card.Hide();
+        }
+
+        ShowTooltip();
+    }
+
+    private void FollowCard()
+    {
+        try { _card.Follow(); }
+        catch (Exception ex) { BreakCard(ex); }
+    }
+
+    private void BreakCard(Exception ex)
+    {
+        Log.Warn("CustomerHistory.Card", ex);
+        _cardBroken = true;
+        try { _card.Dispose(); } catch { }
+    }
+
+    private void Hide()
+    {
+        if (_card.Visible)
+        {
+            try { _card.Hide(); } catch { }
+        }
+        HideTooltip();
+    }
+
+    private void ShowTooltip()
     {
         try
         {
             var ui = CustomUIManager.Instance;
             if (ui == null) return;
 
-            string text = CustomerHistory.BuildCard();
+            string text = CustomerHistory.BuildTooltip();
 
             // 内容没变就不重建排版；但每秒重摆一次——别的悬停元素收起时
             // 可能顺手把共享 tooltip 关了，玩家还停在顾客身上却什么都没了。
@@ -296,7 +349,7 @@ internal sealed class CustomerHistoryTicker : MonoBehaviour
         }
     }
 
-    private void Hide()
+    private void HideTooltip()
     {
         if (_shown.Length == 0) return;
 

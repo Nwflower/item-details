@@ -76,8 +76,9 @@ internal static class MachineAdapters
 
     /// <summary>
     /// 充能行尾注的呈现写法：今晚充入的「+N」画成灰色，规范文本不变；没有「+N」时返回 null。
+    /// 机器能量行（<see cref="MachineBatteryInfo"/>）的阵列充入也复用这一份。
     /// </summary>
-    private static string? RechargeTailRender(string tail, int gainPoints)
+    internal static string? RechargeTailRender(string tail, int gainPoints)
     {
         if (gainPoints <= 0) return null;
         string gain = "+" + gainPoints + "/";
@@ -218,12 +219,15 @@ internal static class MachineAdapters
 
     /// <summary>
     /// 净化基因：每个生长周期游戏对水槽里的容器调用 PlantWaterQuality.Purify（ContinueGrowing → RunGrowTickHooks）。
-    /// 只对「工作中且今晚有电有水」的水培机成立；基因等级取自种子标签，任何带该基因的作物都适用。
+    /// 就绪（种子已放入）与工作中都成立：就绪形态当晚 StartGrowing 后同样跑一个生长周期
+    /// （MachineHydroponic.onCycleEndSlotItemFunc），前提同样是今晚有电有水。
+    /// 基因等级取自种子标签，任何带该基因的作物都适用。
     /// 在探针上跑同一函数，显示今晚去除量与前后档位；不认领水槽面板。
     /// </summary>
     private static void HydroponicPurify(MachineInterior.Context ctx, List<TooltipLine> lines)
     {
-        if (GameRead.TagString(ctx.Machine, "MACHINE_STATE_TAG") != "STATE_WORKING") return;
+        string? state = GameRead.TagString(ctx.Machine, "MACHINE_STATE_TAG");
+        if (state != "STATE_WORKING" && state != "STATE_READY") return;
         if (ctx.WaterDays == 0) return;
         if (ctx.HasPowerPanel && !CanPower(ctx)) return;
 
