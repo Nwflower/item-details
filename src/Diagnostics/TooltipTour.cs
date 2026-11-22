@@ -22,7 +22,7 @@ namespace ItemDetails;
 internal static class TooltipTour
 {
     private const string ModId = "item_details";
-    private const string ButtonName = "Tour Item Tooltips (Item Details)";
+    private const string ButtonName = "Item Tooltips";
 
     private static bool _registered;
     private static GameObject? _tickerGo;
