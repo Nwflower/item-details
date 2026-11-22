@@ -70,6 +70,11 @@ if (Test-Path -LiteralPath $modDir) {
     Copy-Item -Path (Join-Path $modDir '*') -Destination $backup -Recurse -Force
     Write-Output "已备份旧版 -> $backup"
 }
+# 旧版可能残留已不再随包发布的文档；上面已备份，这里清掉，保持与发布包一致。
+foreach ($stale in @('README.md', 'CONTRIBUTING.md')) {
+    $stalePath = Join-Path $modDir $stale
+    if (Test-Path -LiteralPath $stalePath) { Remove-Item -LiteralPath $stalePath -Force }
+}
 New-Item -ItemType Directory -Force (Join-Path $modDir 'Localization') | Out-Null
 Copy-Item -LiteralPath $dll -Destination $modDir -Force
 # 与发布包同一组文件：清单、预览图（模组列表要用）、许可（README/CONTRIBUTING 只留仓库）
