@@ -210,6 +210,7 @@ public sealed partial class ModEntry : IMod
         Patch("TooltipWidthFix", TooltipWidthFix.Install);
         Patch("ManufacturerInline", ManufacturerInline.Install);
         Patch("ItemNameLabel", ItemNameLabel.Install);
+        Patch("TooltipTour", TooltipTour.Install);
         Patch("FaucetInfo", FaucetInfo.Install);
         Patch("CalendarEvents", CalendarEvents.Install);
         // 第三方兼容：Neon Undertow 自己画风味饮料成分，按逐件接管让出重复的液体分析区块。
@@ -247,6 +248,7 @@ public sealed partial class ModEntry : IMod
         Quiet(ModuleStatEffects.Stop);
         Quiet(ScannerInventory.Stop);
         Quiet(AnimalGeneRecords.Stop);
+        Quiet(TooltipTour.Stop);
     }
 
     public void OnDisable()
