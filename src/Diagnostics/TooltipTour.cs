@@ -7,14 +7,14 @@ namespace ItemDetails;
 
 /// <summary>
 /// 遍历玩家拥有物品的 tooltip：点一下按钮，从第一件开始逐件构建完整 tooltip（原版 + 所有模组补丁），
-/// 居中显示在屏幕上；一件渲染完成稍作停留即自动换下一件，Esc 或再点按钮停止。
+/// 跟随鼠标显示；一件加载完立即换下一件（无停留），Esc 或再点按钮停止。
 ///
 /// 可行性依据（反编译正式版）：
 ///   - 运行时每件具体物品都是 <see cref="GameItemElement"/>（继承链 GameItemElement : GameItem），
 ///     自带公开 <c>GetTooltip()</c>，对任意拥有物品直接调用即可拿到完整富文本，无需悬停或另建 UI 元素；
 ///   - <c>OverlayHandler.ShowTooltip(屏幕坐标, RichText, 宽度)</c> 把原生提示框摆到指定位置并夹取边界；
 ///   - <c>ItemTooltipHandler.OnEventUpdate</c> 每帧没悬停就 HideTooltip，所以用 LateUpdate 在它之后
-///     重新 Show 到屏幕中心，就能稳定停住。
+///     重新 Show 到鼠标位置，就能稳定停住。
 ///
 /// 只在「调试日志」开关打开时往 F9 面板注册按钮（<see cref="ModHelper.AddDebugFunction"/>）；
 /// 关闭即撤销。纯只读：不写标签、不改存档、不执行成交回调。个别物品构建失败就跳过并计数。
@@ -23,9 +23,6 @@ internal static class TooltipTour
 {
     private const string ModId = "item_details";
     private const string ButtonName = "Tour Item Tooltips (Item Details)";
-
-    /// <summary>一件渲染完成后至少停留这么久再换，避免一闪而过看不清；不是固定长 dwell。</summary>
-    private const float MinShowSeconds = 0.1f;
 
     private static bool _registered;
     private static GameObject? _tickerGo;
@@ -127,7 +124,6 @@ internal static class TooltipTour
         private int _shown;
         private int _failed;
         private RichText? _current;
-        private float _shownAt;
         private bool _active;
 
         internal void Begin(List<GameItemElement> items)
@@ -151,16 +147,12 @@ internal static class TooltipTour
                     return;
                 }
 
-                if (_current != null)
-                {
-                    var center = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
-                    OverlayHandler.current.ShowTooltip(center, _current, WidthFor(_items[_index]));
-                    if (Time.unscaledTime - _shownAt >= MinShowSeconds) MoveNext();
-                }
-                else
-                {
-                    MoveNext();
-                }
+                if (_current == null) MoveNext();
+                if (!_active || _current == null) return;
+
+                // 位置随鼠标：与原版悬停一样用屏幕坐标，ShowTooltip 自动夹取边界不出屏。
+                OverlayHandler.current.ShowTooltip(Input.mousePosition, _current, WidthFor(_items[_index]));
+                MoveNext();   // 加载完即换：本帧显示当前件，随即构建下一件，下一帧显示下一件
             }
             catch (Exception ex)
             {
@@ -185,7 +177,6 @@ internal static class TooltipTour
                 string caption = $"({_index + 1}/{_items.Count}) · Esc";
                 _current = WithCaption(rt, caption);
                 _shown++;
-                _shownAt = Time.unscaledTime;
                 return;
             }
             Finish();
