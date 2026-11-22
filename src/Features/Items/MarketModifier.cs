@@ -52,6 +52,10 @@ internal static class MarketModifier
                     catch { continue; }
                     if (!affects) continue;
 
+                    // 同一条修正若已作为可见标签特性挂在物品上（原版会写成「[标签] 受…影响」），
+                    // 就不再重复显示「市场：…」；特性缺失时这里仍兜底。
+                    if (AlreadyLabeled(item, nd.identifier)) continue;
+
                     if (shown >= MaxLines) break;
                     if (shown > 0) sb.Append(Loc.T("list.sep", ", "));
 
@@ -83,5 +87,29 @@ internal static class MarketModifier
     private static string Safe(Func<string?> f)
     {
         try { return f() ?? ""; } catch { return ""; }
+    }
+
+    /// <summary>
+    /// 这条市场修正是否已作为可见标签特性挂在物品上。游戏按同一个 <c>NegociationData.identifier</c>
+    /// 给物品挂特性（<c>ItemFeature.CreateAndAddFeatureFromEvent</c>，并用该 identifier 去重），
+    /// 原版 <c>LabelerHelper.CreateLabeledItemTooltip</c> 再把它写成「[标签]」行。据此按 identifier 去重，
+    /// 避免「[标签] 受…影响 (+35%)」与「市场：… +35%」重复显示同一条修正。
+    /// 可见判定与原版一致：已揭露（IsExposed）或非公开隐藏（!GetPublicHidden）；读取失败按未挂标签处理，保留兜底。
+    /// </summary>
+    private static bool AlreadyLabeled(GameItem item, string? identifier)
+    {
+        if (string.IsNullOrEmpty(identifier)) return false;
+        try
+        {
+            var features = item.itemFeatures;
+            if (features == null) return false;
+            foreach (var f in features)
+            {
+                if (f == null || !string.Equals(f.identifier, identifier, StringComparison.Ordinal)) continue;
+                if (f.IsExposed() || !f.GetPublicHidden()) return true;
+            }
+        }
+        catch { }
+        return false;
     }
 }
