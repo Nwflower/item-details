@@ -331,7 +331,7 @@ internal static partial class SelfTest
         }
     }
 
-    /// <summary>分组顺序为信息补充 → 透视 → 排版 → 操作；全部设置关闭时 AnyEnabled 与渲染输出都为空。</summary>
+    /// <summary>分组顺序为信息补充 → 透视 → 排版 → 操作 → 调试；全部设置关闭时 AnyEnabled 与渲染输出都为空。</summary>
     private static string CheckSettingsLayoutAndDisable(out bool ok)
     {
         ok = false;
@@ -368,6 +368,7 @@ internal static partial class SelfTest
             {
                 infoSection, Loc.T("config.section.reveal", ModSettings.SecRevealEn), layoutSection,
                 Loc.T("config.section.interaction", ModSettings.SecInteractionEn),
+                Loc.T("config.section.debug", ModSettings.SecDebugEn),
             });
 
             foreach (var entry in config.Entries)

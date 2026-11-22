@@ -132,9 +132,7 @@ internal static class TooltipSections
             }
         }
 
-#if ITEMDETAILS_DIAG
         internal bool Buffered => buffer != null;
-#endif
 
         // 原地改写行专用：方法自己决定怎么写出这一行。
         // 无观察者时 Add/NextLine 已经直写；有观察者时它们只进缓冲，Emit 负责回放一次。

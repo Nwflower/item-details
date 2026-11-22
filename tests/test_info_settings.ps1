@@ -254,7 +254,11 @@ namespace TEST_NS {
    Func<bool>[] enabled = { () => ModSettings.PriceImpact, () => ModSettings.Contraband, () => ModSettings.Lottery, () => ModSettings.Wine, () => ModSettings.Meat, () => ModSettings.Machines, () => ModSettings.MachineBattery, () => ModSettings.BlockProgressBar, () => ModSettings.ContainerUnits, () => ModSettings.ManufacturerInline };
    const int gatedCount = 7; // the first seven are item info under the master; the rest are layout
    Check(keys.All(k => Equals(cfg.Get(k)!.BoxedDefault, true)) && enabled.All(f => f()), "all ten default on");
-   Check(cfg.Entries.Select(e => e.Section).Distinct().SequenceEqual(new[] { ModSettings.SecInfoEn, "Reveal", ModSettings.SecLayoutEn, "Controls" }), "info, reveal, layout, controls in order");
+   Check(cfg.Entries.Select(e => e.Section).Distinct().SequenceEqual(new[] { ModSettings.SecInfoEn, "Reveal", ModSettings.SecLayoutEn, "Controls", "Debug" }), "info, reveal, layout, controls, debug in order");
+    Check(!ModSettings.Debug && cfg.Get("debug_log")!.Section == "Debug" && Equals(cfg.Get("debug_log")!.BoxedDefault, false), "debug logging defaults off in its own group");
+    cfg.Get("debug_log")!.ApplyBoxed(true);
+    Check(ModSettings.Debug, "debug toggle reads back");
+    cfg.Get("debug_log")!.ApplyBoxed(false);
    Check(cfg.Get("show_info_enhance")!.Section == ModSettings.SecInfoEn && cfg.Get("show_customer_history")!.Section == ModSettings.SecInfoEn, "master and customer history in the info group");
    Check(keys.Skip(gatedCount).Concat(new[] { "tooltip_text_formatting", "show_type_badge", "item_name_display", "gene_rank_arabic" }).All(k => cfg.Get(k)!.Section == ModSettings.SecLayoutEn), "layout options in the layout group");
    for (int i = 0; i < keys.Length; i++) {

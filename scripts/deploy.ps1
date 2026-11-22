@@ -3,7 +3,7 @@
 .SYNOPSIS
   构建并部署到游戏的 Mods 目录（旧版先备份）。游戏在运行时直接退出，不覆盖。
 .PARAMETER Variant
-  部署哪种构建：Release（默认）、Diag（带 [perf] 等诊断日志）或 SelfTest。
+  部署哪种构建：Release（默认）、Diag（与 Release 等价，诊断日志改由设置里的「调试日志」开关控制）或 SelfTest。
   本地 Mods 下的同 ID 副本会顶掉工坊订阅的版本；测完想回到工坊版本，删掉 Mods/<ID> 文件夹即可。
 .PARAMETER GameDir
   游戏安装目录；缺省读环境变量 PS_GAME_DIR。
@@ -72,8 +72,8 @@ if (Test-Path -LiteralPath $modDir) {
 }
 New-Item -ItemType Directory -Force (Join-Path $modDir 'Localization') | Out-Null
 Copy-Item -LiteralPath $dll -Destination $modDir -Force
-# 与发布包同一组文件：清单、预览图（模组列表要用）、说明与许可
-foreach ($name in @('manifest.xml', 'README.md', 'CONTRIBUTING.md', 'LICENSE', 'preview.png')) {
+# 与发布包同一组文件：清单、预览图（模组列表要用）、许可（README/CONTRIBUTING 只留仓库）
+foreach ($name in @('manifest.xml', 'LICENSE', 'preview.png')) {
     Copy-Item -LiteralPath (Join-Path $repo $name) -Destination $modDir -Force
 }
 Copy-Item -Path (Join-Path $repo 'Localization/*.csv') -Destination (Join-Path $modDir 'Localization') -Force

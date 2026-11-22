@@ -61,9 +61,7 @@ internal static class ItemValueCache
                 Entries.RemoveAt(i);
                 Entries.Add(entry);
             }
-#if ITEMDETAILS_DIAG
-            Track(hit: true, now);
-#endif
+            if (ModSettings.Debug) Track(hit: true, now);
             return entry.Value;
         }
 
@@ -74,9 +72,7 @@ internal static class ItemValueCache
             item.GetBaseValue(), now);
         Entries.Add(new Entry { Item = item, Value = value, At = now });
         if (Entries.Count > MaxEntries) Entries.RemoveAt(0);
-#if ITEMDETAILS_DIAG
-        Track(hit: false, now);
-#endif
+        if (ModSettings.Debug) Track(hit: false, now);
         return value;
     }
 
@@ -100,14 +96,11 @@ internal static class ItemValueCache
     internal static void Reset()
     {
         Entries.Clear();
-#if ITEMDETAILS_DIAG
         _hits = 0;
         _misses = 0;
         _diagAt = 0f;
-#endif
     }
 
-#if ITEMDETAILS_DIAG
     private static int _hits;
     private static int _misses;
     private static float _diagAt;
@@ -124,5 +117,4 @@ internal static class ItemValueCache
         _misses = 0;
         _diagAt = now + 2f;
     }
-#endif
 }

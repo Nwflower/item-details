@@ -214,10 +214,8 @@ public sealed partial class ModEntry : IMod
         Patch("CalendarEvents", CalendarEvents.Install);
         // 第三方兼容：Neon Undertow 自己画风味饮料成分，按逐件接管让出重复的液体分析区块。
         Patch("NeonUndertowCompat", NeonUndertow.Install);
-#if ITEMDETAILS_DIAG
-        // 悬停热路径分段计时：只进诊断构建
+        // 悬停热路径分段计时：补丁常驻，是否计时由设置里的「调试日志」开关在运行期决定
         Patch("HotPathPerf", HotPathPerf.Install);
-#endif
         // F8 控制台的西文字体没有中文字形；把游戏自带中文字体登记成 TMP 全局回退，
         // 避免中文日志每行都触发 “character not found” 警告并显示成空框。
         Patch("ChineseFontFallback", scope =>
@@ -348,9 +346,8 @@ public sealed partial class ModEntry : IMod
         TypeBadge.Publish(builder, item);
         if (!ModSettings.AnyEnabled) return;
         var suppressed = ThirdPartyProviders.TooltipSuppressions(item);
-#if ITEMDETAILS_DIAG
+        bool diag = ModSettings.Debug;
         double totalMs = 0;
-#endif
 
         for (int i = 0; i < Renderers.Length; i++)
         {
@@ -358,9 +355,7 @@ public sealed partial class ModEntry : IMod
             if (_rendererFailures[i] >= RendererFailureLimit) continue;
             if ((suppressed & def.Section) != 0) continue;
 
-#if ITEMDETAILS_DIAG
-            long started = System.Diagnostics.Stopwatch.GetTimestamp();
-#endif
+            long started = diag ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             try
             {
                 var output = new TooltipSections.Writer(builder, item, def.Name, def.Group);
@@ -382,23 +377,22 @@ public sealed partial class ModEntry : IMod
                 }
             }
 
-#if ITEMDETAILS_DIAG
-            double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0
-                        / System.Diagnostics.Stopwatch.Frequency;
-            totalMs += ms;
-            _perfModuleCalls[i]++;
-            _perfModuleMs[i] += ms;
-            if (ms > _perfModuleMaxMs[i]) _perfModuleMaxMs[i] = ms;
-#endif
+            if (diag)
+            {
+                double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0
+                            / System.Diagnostics.Stopwatch.Frequency;
+                totalMs += ms;
+                _perfModuleCalls[i]++;
+                _perfModuleMs[i] += ms;
+                if (ms > _perfModuleMaxMs[i]) _perfModuleMaxMs[i] = ms;
+            }
         }
 
-#if ITEMDETAILS_DIAG
-        TrackRendererPerf(item, totalMs);
-#endif
+        if (diag) TrackRendererPerf(item, totalMs);
     }
 
-#if ITEMDETAILS_DIAG
     // 正文独立性能窗口：单次阈值日志会漏掉每次不足 2ms、但每帧都发生的持续开销。
+    // 字段常驻；只有调试开关打开时 RunRenderers 才会累计并调用 TrackRendererPerf。
     private readonly int[] _perfModuleCalls = new int[Renderers.Length];
     private readonly double[] _perfModuleMs = new double[Renderers.Length];
     private readonly double[] _perfModuleMaxMs = new double[Renderers.Length];
@@ -455,5 +449,4 @@ public sealed partial class ModEntry : IMod
         _perfMaxItem = "";
         _perfLogAt = now + 2f;
     }
-#endif
 }

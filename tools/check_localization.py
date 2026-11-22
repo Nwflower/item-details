@@ -43,6 +43,7 @@ INDIRECT_KEYS = {
     "config.section.reveal": "Reveal",
     "config.section.info": "Extra Info",
     "config.section.interaction": "Controls",
+    "config.section.debug": "Debug",
 }
 
 

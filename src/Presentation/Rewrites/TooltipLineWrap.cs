@@ -112,9 +112,7 @@ internal static class TooltipLineWrap
     {
         point = default;
         if (budget < 1 || _depth <= 0 || !ModSettings.TooltipFormatting || !BreaksAnywhere(Loc.Code)) return false;
-#if ITEMDETAILS_DIAG
         long diagStarted = HotPathPerf.Start();
-#endif
         try
         {
             if (!(slices is IList list)) return false;
@@ -148,9 +146,7 @@ internal static class TooltipLineWrap
             Log.Warn("TooltipLineWrap", ex);
             return false;
         }
-#if ITEMDETAILS_DIAG
         finally { HotPathPerf.Stop(HotPathPerf.Slot.Wrap, diagStarted); }
-#endif
     }
 
     /// <summary>按与 TooltipLineBreak 相同的规则统计可见字符数，达到上限即提前停止。</summary>

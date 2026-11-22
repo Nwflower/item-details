@@ -74,6 +74,8 @@ internal static class ModSettings
     internal const string SecInfoEn = "Extra Info";
     private const string SecInteractionKey = "config.section.interaction";
     internal const string SecInteractionEn = "Controls";
+    private const string SecDebugKey = "config.section.debug";
+    internal const string SecDebugEn = "Debug";
 
     private static ModConfig? _cfg;
 
@@ -117,6 +119,9 @@ internal static class ModSettings
     private static readonly Toggle DoubleClickInspectToggle = new(true);
     private static readonly Toggle DoubleClickScanToggle = new(false);    // 保留旧版双击扫描及旧设置
     private static readonly Toggle ContextMenuScanToggle = new(true);   // 右键菜单添加扫描（独立开关）
+
+    // ---- 调试（独立分组，默认关；不受总开关控制，也不计入 AnyEnabled） ----
+    private static readonly Toggle DebugToggle = new(false);            // 调试日志 / 悬停性能采样
 
     // ---- 透视 ----
     private static readonly Toggle AuthenticityToggle = new(true);       // 真伪结论 + 赝品原因
@@ -376,6 +381,13 @@ internal static class ModSettings
                 Text("config.expand_key", "Expand Key"),
                 Text("config.expand_key.tip", "Hold this key to show the inactive components folded away in crop " +
                      "composition tables."));
+
+            // ================= 调试 =================
+            DebugToggle.Define(_cfg, "debug_log", SecDebugKey, SecDebugEn,
+                Text("config.debug_log", "Debug Logging"),
+                Text("config.debug_log.tip", "Writes hover timing breakdowns, cache hit/miss statistics and diagnostic " +
+                     "messages to Player.log. Off by default with no measurable cost; turn it on only when diagnosing " +
+                     "lag or mod conflicts, reproduce the issue, then share the log."));
 
             MigrateLegacyAppraisalToggle();
             MigratePlantAnalysis();
@@ -661,6 +673,7 @@ internal static class ModSettings
         (SecRevealEn, SecRevealKey),
         (SecInfoEn, SecInfoKey),
         (SecInteractionEn, SecInteractionKey),
+        (SecDebugEn, SecDebugKey),
     };
 
     /// <summary>
@@ -763,6 +776,22 @@ internal static class ModSettings
     internal static bool WaterAdvice => WaterAdviceToggle.Value;
     internal static bool SealedBox => SealedBoxToggle.Value;
     internal static bool ResultPrefill => ResultPrefillToggle.Value;
+
+    /// <summary>
+    /// 调试日志 / 性能采样总开关（默认关）。诊断代码常编进产物，由它在运行期门控；
+    /// 自检构建强制开启，保证自检与快照日志完整。读的是 ConfigEntry 的字段属性，热路径可放心调用。
+    /// </summary>
+    internal static bool Debug
+    {
+        get
+        {
+#if ITEMDETAILS_SELFTEST
+            return true;
+#else
+            return DebugToggle.Value;
+#endif
+        }
+    }
 
     /// <summary>是否还有任何玩家功能生效；全部关闭时渲染器与后台能力按未启用处理。</summary>
     internal static bool AnyEnabled => InfoEnhance || CustomerHistory || DoubleClickInspect || DoubleClickScan

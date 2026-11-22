@@ -104,8 +104,8 @@ internal static class TypeBadge
     private static bool _builtMuted;
     private static float _pendingAt = float.MinValue;
 
-#if ITEMDETAILS_DIAG
     // 独立性能窗口：正文 [perf] 不包含 ShowTooltip 后缀，分类标签必须单独计时。
+    // 字段常驻；只有调试开关打开时才累计（见 NoteItem / AfterShow）。
     private static float _perfLogAt;
     private static int _perfNotes;
     private static int _perfShows;
@@ -113,7 +113,6 @@ internal static class TypeBadge
     private static double _perfNoteMs;
     private static double _perfShowMs;
     private static double _perfMaxShowMs;
-#endif
 
     internal static void Install(PatchScope scope)
     {
@@ -166,9 +165,8 @@ internal static class TypeBadge
     /// <summary>由 GetTooltipBasic 前缀调用：记录本次物品的分类（必须在任何 Add 之前）。</summary>
     internal static void NoteItem(GameItem? item)
     {
-#if ITEMDETAILS_DIAG
-        long started = System.Diagnostics.Stopwatch.GetTimestamp();
-#endif
+        bool diag = ModSettings.Debug;
+        long started = diag ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         try
         {
             Pending.Clear();
@@ -203,13 +201,14 @@ internal static class TypeBadge
             }
         }
         catch (Exception ex) { Log.Warn("TypeBadge.NoteItem", ex); }
-#if ITEMDETAILS_DIAG
         finally
         {
-            _perfNotes++;
-            _perfNoteMs += ElapsedMs(started);
+            if (diag)
+            {
+                _perfNotes++;
+                _perfNoteMs += ElapsedMs(started);
+            }
         }
-#endif
     }
 
     internal static void Publish(RichTextBuilder builder, GameItem item)
@@ -245,9 +244,8 @@ internal static class TypeBadge
 
     private static void AfterShow(OverlayHandler __instance)
     {
-#if ITEMDETAILS_DIAG
-        long started = System.Diagnostics.Stopwatch.GetTimestamp();
-#endif
+        bool diag = ModSettings.Debug;
+        long started = diag ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         bool laidOut = false;
         try
         {
@@ -272,12 +270,10 @@ internal static class TypeBadge
             Log.Warn("TypeBadge.AfterShow", ex);
             Hide();
         }
-#if ITEMDETAILS_DIAG
         finally
         {
-            TrackShowPerf(started, laidOut);
+            if (diag) TrackShowPerf(started, laidOut);
         }
-#endif
     }
 
     /// <summary>优先使用第三方提示框，未提供或调用失败时回退原版窗口。</summary>
@@ -288,7 +284,6 @@ internal static class TypeBadge
         return win != null ? win.rectTransform : null;
     }
 
-#if ITEMDETAILS_DIAG
     private static double ElapsedMs(long started) =>
         (System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000.0
         / System.Diagnostics.Stopwatch.Frequency;
@@ -320,7 +315,6 @@ internal static class TypeBadge
         _perfMaxShowMs = 0.0;
         _perfLogAt = now + 2f;
     }
-#endif
 
     private static void AfterHide()
     {

@@ -356,3 +356,6 @@ luck.current,Aktuelles Glück: {0}
 luck.base,Grundglück: {0}
 luck.coin,Mitgeführte Münze: {0}
 luck.liquid,{0}: {1} (noch {2} {2|Tag|Tage})
+config.section.debug,Debug
+config.debug_log,Debug-Protokoll
+config.debug_log.tip,"Schreibt Hover-Zeitmessungen, Cache-Trefferstatistiken und Diagnosen in Player.log. Standardmäßig aus und praktisch kostenlos; nur bei Lag- oder Mod-Konflikten einschalten, Problem reproduzieren und das Log teilen."

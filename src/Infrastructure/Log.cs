@@ -62,10 +62,14 @@ internal static class Log
     /// <summary>该项恢复正常，清掉失败计数，下次再失败会重新从第 1 次开始报。</summary>
     internal static void MarkOk(string key) => _counts.Remove(key);
 
-    /// <summary>诊断信息只在显式 Diag/SelfTest 构建中编译调用；警告和错误始终保留。</summary>
-    [System.Diagnostics.Conditional("ITEMDETAILS_DIAG")]
+    /// <summary>
+    /// 诊断信息：由设置里的「调试日志」开关在运行期门控（自检构建强制开启）。
+    /// 关闭时直接返回，不写日志；警告和错误不受开关影响，始终保留。
+    /// 热路径上的诊断调用点另外用 <c>if (ModSettings.Debug)</c> 包住，避免关着也拼日志串。
+    /// </summary>
     internal static void Msg(string msg)
     {
+        if (!ModSettings.Debug) return;
         try { Debug.Log($"[ItemDetails] {msg}"); } catch { }
     }
 }

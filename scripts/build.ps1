@@ -30,7 +30,8 @@ if (-not $version -or $version.IndexOfAny([System.IO.Path]::GetInvalidFileNameCh
     throw 'ModVersion must be a nonempty filename-safe value.'
 }
 $files = [ordered]@{ 'ItemDetails.dll' = $dll }
-foreach ($name in @('manifest.xml', 'README.md', 'CONTRIBUTING.md', 'LICENSE', 'preview.png')) {
+# README/CONTRIBUTING 只留在仓库，不进发布包（压体量）；玩家文档以工坊页面为准。
+foreach ($name in @('manifest.xml', 'LICENSE', 'preview.png')) {
     $files[$name] = Join-Path $repo $name
 }
 foreach ($folder in @('Localization', 'Textures', 'Sounds', 'LootTables', 'Books')) {

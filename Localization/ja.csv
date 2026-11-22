@@ -356,3 +356,6 @@ luck.current,現在の幸運：{0}
 luck.base,基本の幸運：{0}
 luck.coin,所持中のコイン：{0}
 luck.liquid,{0}：{1}（残り {2} 日）
+config.section.debug,デバッグ
+config.debug_log,デバッグログ
+config.debug_log.tip,ホバー時の区間別所要時間・キャッシュ命中統計・診断メッセージを Player.log に書き出します。既定はオフで負荷はほぼありません。ラグや Mod 競合の調査時のみオンにし、問題を再現してからログを共有してください。

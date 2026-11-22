@@ -356,3 +356,6 @@ luck.current,Fortuna attuale: {0}
 luck.base,Fortuna base: {0}
 luck.coin,Moneta portata: {0}
 luck.liquid,{0}: {1} (ancora {2} {2|giorno|giorni})
+config.section.debug,Debug
+config.debug_log,Log di debug
+config.debug_log.tip,"Scrive i tempi di hover, le statistiche della cache e i messaggi diagnostici in Player.log. Disattivato per impostazione predefinita e senza costi apprezzabili; attivalo solo per diagnosticare lag o conflitti, riproduci il problema e condividi il log."

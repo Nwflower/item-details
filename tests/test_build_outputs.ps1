@@ -28,8 +28,12 @@ $zip = Join-Path $repo "dist/$id-$version.zip"
 $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
 try {
     $names = @($archive.Entries | ForEach-Object FullName)
-    foreach ($required in @('ItemDetails.dll', 'manifest.xml', 'README.md', 'CONTRIBUTING.md', 'LICENSE')) {
+    foreach ($required in @('ItemDetails.dll', 'manifest.xml', 'LICENSE')) {
         if ($names -notcontains "$id/$required") { throw "Missing release entry: $required" }
+    }
+    # README/CONTRIBUTING 只留仓库，不进发布包。
+    foreach ($excluded in @('README.md', 'CONTRIBUTING.md')) {
+        if ($names -contains "$id/$excluded") { throw "Development doc should not ship: $excluded" }
     }
     $dlls = @($names | Where-Object { $_ -match '\.dll$' })
     if ($dlls.Count -ne 1 -or $dlls[0] -ne "$id/ItemDetails.dll") { throw 'Unexpected bundled assemblies.' }

@@ -356,3 +356,6 @@ luck.current,Suerte actual: {0}
 luck.base,Suerte base: {0}
 luck.coin,Moneda en posesión: {0}
 luck.liquid,{0}: {1} (quedan {2} {2|día|días})
+config.section.debug,Depuración
+config.debug_log,Registro de depuración
+config.debug_log.tip,"Escribe los tiempos de hover, las estadísticas de caché y los diagnósticos en Player.log. Desactivado por defecto y sin coste apreciable; actívalo solo para diagnosticar lag o conflictos, reproduce el problema y comparte el registro."

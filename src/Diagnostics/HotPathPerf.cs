@@ -1,4 +1,3 @@
-#if ITEMDETAILS_DIAG
 using System;
 using System.Diagnostics;
 using System.Text;
@@ -7,7 +6,8 @@ using HarmonyLib;
 namespace ItemDetails;
 
 /// <summary>
-/// 悬停热路径的分段计时（只进诊断构建）。既有的 [perf] 窗口只量正文追加器、水质模拟和分类标签，
+/// 悬停热路径的分段计时（常编进产物，由设置里的「调试日志」开关在运行期门控；关闭时各入口只做一次 bool 判断）。
+/// 既有的 [perf] 窗口只量正文追加器、水质模拟和分类标签，
 /// 量不到折行、渲染层换片、文本变化引起的重排，也看不出尖峰落在哪一段。这里按阶段量整段墙钟时间：
 ///
 ///   帧            两次 ShowTooltip 之间的间隔，即悬停期间的实际帧时间
@@ -86,10 +86,11 @@ internal static class HotPathPerf
 
     // ---------------- 调用点计时（本作自己的代码） ----------------
 
-    internal static long Start() => Stopwatch.GetTimestamp();
+    internal static long Start() => ModSettings.Debug ? Stopwatch.GetTimestamp() : 0;
 
     internal static void Stop(Slot slot, long started)
     {
+        if (started == 0 || !ModSettings.Debug) return;   // 关闭时 Start 返回 0；中途关掉也不补记
         long now = Stopwatch.GetTimestamp();
         if (!Hovering(now)) return;   // 不悬停时也在跑的代码（如名称标签的定时刷新）不算进悬停开销
         Add((int)slot, now - started);
@@ -178,6 +179,7 @@ internal static class HotPathPerf
     /// <summary>嵌套调用只算最外层；返回这次是不是最外层。</summary>
     private static bool Enter(Slot slot)
     {
+        if (!ModSettings.Debug) return false;   // 关闭时补丁仍在，但不计时、不累计深度
         int i = (int)slot;
         if (Depth[i]++ > 0) return false;
         Started[i] = Stopwatch.GetTimestamp();
@@ -255,4 +257,3 @@ internal static class HotPathPerf
         _item = "";
     }
 }
-#endif

@@ -356,3 +356,6 @@ luck.current,현재 행운: {0}
 luck.base,기본 행운: {0}
 luck.coin,소지 중인 동전: {0}
 luck.liquid,{0}: {1} ({2}일 남음)
+config.section.debug,디버그
+config.debug_log,디버그 로그
+config.debug_log.tip,"호버 구간별 소요 시간, 캐시 적중 통계, 진단 메시지를 Player.log에 기록합니다. 기본값은 꺼짐이며 비용이 거의 없습니다. 렉이나 모드 충돌을 진단할 때만 켜고, 문제를 재현한 뒤 로그를 공유하세요."

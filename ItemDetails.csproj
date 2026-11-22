@@ -8,18 +8,20 @@
     <!-- 游戏根目录：优先 -p:GameDir=...，其次环境变量 PS_GAME_DIR；都没给就在构建时报错 -->
     <GameDir Condition="'$(GameDir)' == '' and '$(PS_GAME_DIR)' != ''">$(PS_GAME_DIR)</GameDir>
     <ManagedDir Condition="'$(GameDir)' != ''">$(GameDir)\Probably Stolen_Data\Managed</ManagedDir>
-    <!-- 诊断信息和自检代码默认不进产物；分别用 -p:Diag=true / -p:SelfTest=true 开启 -->
+    <!-- 诊断代码（性能计时、缓存统计、诊断日志）常编进所有构建，由设置里的「调试日志」开关
+         在运行期门控：关闭时各热点只做一次 bool 判断，不计时、不拼日志串。
+         -p:Diag=true 仍可用，但现在与 Release 等价（保留只为兼容旧脚本）。
+         自检代码默认不进产物，用 -p:SelfTest=true 开启；自检构建强制开启调试日志。 -->
     <Diag Condition="'$(Diag)' == ''">false</Diag>
     <SelfTest Condition="'$(SelfTest)' == ''">false</SelfTest>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(SelfTest)' == 'true'">
-    <DefineConstants>$(DefineConstants);ITEMDETAILS_SELFTEST</DefineConstants>
+  <PropertyGroup>
+    <DefineConstants>$(DefineConstants);ITEMDETAILS_DIAG</DefineConstants>
   </PropertyGroup>
 
-  <!-- 自检依赖诊断日志；单独 Diag 只启用信息与性能日志，不启用自动读档/自检。 -->
-  <PropertyGroup Condition="'$(SelfTest)' == 'true' Or '$(Diag)' == 'true'">
-    <DefineConstants>$(DefineConstants);ITEMDETAILS_DIAG</DefineConstants>
+  <PropertyGroup Condition="'$(SelfTest)' == 'true'">
+    <DefineConstants>$(DefineConstants);ITEMDETAILS_SELFTEST</DefineConstants>
   </PropertyGroup>
 
   <Target Name="CheckGameDir" BeforeTargets="ResolveAssemblyReferences">

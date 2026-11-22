@@ -26,11 +26,10 @@ internal static class ItemNameLabel
 {
     private const float LabelBottomInset = 3f;   // 屏幕像素
 
-#if ITEMDETAILS_DIAG
+    // 诊断日志的一次性配额（只在调试开关打开时消耗）。
     private static bool _geometryLogged;
     private static int _placementLogged;
     private static int _rotatedLogged;
-#endif
 
     private static readonly ConditionalWeakTable<GameItemElement, Label> Labels = new();
     private static readonly System.Collections.Generic.List<WeakReference<GameItemElement>> Tracked = new();
@@ -128,13 +127,9 @@ internal static class ItemNameLabel
             bool sliced = Tracked.Count > SliceBudget;
             if (_timer < (sliced ? SliceInterval : Interval)) return;
             _timer = 0f;
-#if ITEMDETAILS_DIAG
             long diagStarted = HotPathPerf.Start();
-#endif
             try { ReapplyBatch(sliced ? SliceBudget : int.MaxValue); } catch { }
-#if ITEMDETAILS_DIAG
             HotPathPerf.Stop(HotPathPerf.Slot.NameLabel, diagStarted);
-#endif
         }
     }
 
@@ -340,8 +335,7 @@ internal static class ItemNameLabel
             shadow.text.enabled = false;
             main.text.enabled = false;
 
-#if ITEMDETAILS_DIAG
-            if (!_geometryLogged)
+            if (ModSettings.Debug && !_geometryLogged)
             {
                 _geometryLogged = true;
                 try
@@ -354,7 +348,6 @@ internal static class ItemNameLabel
                 }
                 catch { }
             }
-#endif
 
             var label = new Label { Main = main, Shadow = shadow, Bg = bg };
             Labels.Add(element, label);
@@ -587,33 +580,34 @@ internal static class ItemNameLabel
                 }
             }
 
-#if ITEMDETAILS_DIAG
-            // 旋转物品专项诊断：四角与 rotator 角度一起打，确认角点是否已含旋转
-            if (_rotatedLogged < 6)
+            if (ModSettings.Debug)
             {
-                try
+                // 旋转物品专项诊断：四角与 rotator 角度一起打，确认角点是否已含旋转
+                if (_rotatedLogged < 6)
                 {
-                    float rotZ = element.rotator != null ? element.rotator.rectTransform.localEulerAngles.z : 0f;
-                    if (Mathf.Abs(Mathf.DeltaAngle(0f, rotZ)) > 0.5f)
+                    try
                     {
-                        _rotatedLogged++;
-                        Log.Msg($"NameLabel rotated '{label.Text}': rotatorZ={rotZ:0.#} " +
-                                $"c0=({corners[0].x:0},{corners[0].y:0}) c1=({corners[1].x:0},{corners[1].y:0}) " +
-                                $"c2=({corners[2].x:0},{corners[2].y:0}) c3=({corners[3].x:0},{corners[3].y:0}) " +
-                                $"-> bbox=({minX:0},{minY:0})-({maxX:0},{maxY:0}) posX={centerX:0} y={y:0}");
+                        float rotZ = element.rotator != null ? element.rotator.rectTransform.localEulerAngles.z : 0f;
+                        if (Mathf.Abs(Mathf.DeltaAngle(0f, rotZ)) > 0.5f)
+                        {
+                            _rotatedLogged++;
+                            Log.Msg($"NameLabel rotated '{label.Text}': rotatorZ={rotZ:0.#} " +
+                                    $"c0=({corners[0].x:0},{corners[0].y:0}) c1=({corners[1].x:0},{corners[1].y:0}) " +
+                                    $"c2=({corners[2].x:0},{corners[2].y:0}) c3=({corners[3].x:0},{corners[3].y:0}) " +
+                                    $"-> bbox=({minX:0},{minY:0})-({maxX:0},{maxY:0}) posX={centerX:0} y={y:0}");
+                        }
                     }
+                    catch { }
                 }
-                catch { }
-            }
 
-            if (_placementLogged < 3)
-            {
-                _placementLogged++;
-                Log.Msg($"NameLabel place '{label.Text}': icon w={iconWidth:0} text w={textWidth:0} y={y:0} " +
-                        $"lossyScale=({scale.x:0.##},{scale.y:0.##}) size={size:0.#}");
-                LogRenderState(label);
+                if (_placementLogged < 3)
+                {
+                    _placementLogged++;
+                    Log.Msg($"NameLabel place '{label.Text}': icon w={iconWidth:0} text w={textWidth:0} y={y:0} " +
+                            $"lossyScale=({scale.x:0.##},{scale.y:0.##}) size={size:0.#}");
+                    LogRenderState(label);
+                }
             }
-#endif
         }
         catch (Exception ex)
         {
@@ -621,7 +615,6 @@ internal static class ItemNameLabel
         }
     }
 
-#if ITEMDETAILS_DIAG
     private static void LogRenderState(Label label)
     {
         try
@@ -645,7 +638,6 @@ internal static class ItemNameLabel
         }
         catch (Exception ex) { Log.Warn("NameLabel.RenderState", ex); }
     }
-#endif
 
     private static void SetRect(TreeNodeRender? node, float width, float height,
                                 float centerX, float y, float z, float sx, float sy)

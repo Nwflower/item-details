@@ -145,11 +145,10 @@ internal static class WaterAdvice
         internal bool Urgent;
         internal float LastPumpAt;
         internal IEnumerator<bool>? Steps;
-#if ITEMDETAILS_DIAG
+        // 诊断累计：常驻字段，只有调试开关打开时才写入（见 Pump / Finish）。
         internal double DiagMs;
         internal double DiagMaxSliceMs;
         internal int DiagSlices;
-#endif
     }
 
     private static Job? _job;
@@ -313,9 +312,7 @@ internal static class WaterAdvice
                 Cache.RemoveAt(i);
                 Cache.Add(entry);
             }
-#if ITEMDETAILS_DIAG
-            TrackCache(hit: true, now);
-#endif
+            if (ModSettings.Debug) TrackCache(hit: true, now);
             methods = entry.Methods;
             return true;
         }
@@ -324,13 +321,14 @@ internal static class WaterAdvice
 
     private static Job NewJob(in Inputs inp, float now)
     {
-#if ITEMDETAILS_DIAG
-        TrackCache(hit: false, now);
-        _diagCloneCreateMs = 0;
-        _diagCloneTagsMs = 0;
-        _diagFeatureMs = 0;
-        _diagCloneCount = 0;
-#endif
+        if (ModSettings.Debug)
+        {
+            TrackCache(hit: false, now);
+            _diagCloneCreateMs = 0;
+            _diagCloneTagsMs = 0;
+            _diagFeatureMs = 0;
+            _diagCloneCount = 0;
+        }
         return new Job { In = inp, LastPumpAt = now };
     }
 
@@ -351,13 +349,14 @@ internal static class WaterAdvice
                 if (!job.Steps.MoveNext()) { finished = true; break; }
                 if (System.Diagnostics.Stopwatch.GetTimestamp() - start >= budgetTicks) break;
             }
-#if ITEMDETAILS_DIAG
-            double sliceMs = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0
-                             / System.Diagnostics.Stopwatch.Frequency;
-            job.DiagMs += sliceMs;
-            job.DiagSlices++;
-            if (sliceMs > job.DiagMaxSliceMs) job.DiagMaxSliceMs = sliceMs;
-#endif
+            if (ModSettings.Debug)
+            {
+                double sliceMs = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0
+                                 / System.Diagnostics.Stopwatch.Frequency;
+                job.DiagMs += sliceMs;
+                job.DiagSlices++;
+                if (sliceMs > job.DiagMaxSliceMs) job.DiagMaxSliceMs = sliceMs;
+            }
             if (!finished) return false;
         }
         catch (Exception ex)
@@ -389,11 +388,10 @@ internal static class WaterAdvice
         job.Result.RemoveAll(m => m.GainPct < 0.01);
         job.Result.Sort((a, b) => b.GainPct.CompareTo(a.GainPct));
 
-#if ITEMDETAILS_DIAG
-        Log.Msg($"[perf] 水质模拟 purity={inp.Purity} methods={job.Result.Count} clones={_diagCloneCount} " +
-                $"total={job.DiagMs:0.00}ms 分片={job.DiagSlices} 最大单片={job.DiagMaxSliceMs:0.00}ms " +
-                $"create={_diagCloneCreateMs:0.00}ms tags={_diagCloneTagsMs:0.00}ms feature={_diagFeatureMs:0.00}ms");
-#endif
+        if (ModSettings.Debug)
+            Log.Msg($"[perf] 水质模拟 purity={inp.Purity} methods={job.Result.Count} clones={_diagCloneCount} " +
+                    $"total={job.DiagMs:0.00}ms 分片={job.DiagSlices} 最大单片={job.DiagMaxSliceMs:0.00}ms " +
+                    $"create={_diagCloneCreateMs:0.00}ms tags={_diagCloneTagsMs:0.00}ms feature={_diagFeatureMs:0.00}ms");
         if (job.Cacheable)
         {
             Cache.Add(new CacheEntry
@@ -720,15 +718,12 @@ internal static class WaterAdvice
         Cache.Clear();
         _recent = null;
         ClearShells();
-#if ITEMDETAILS_DIAG
         _diagHits = 0;
         _diagMisses = 0;
         _diagAt = 0f;
-#endif
         PurifySources.Reset();
     }
 
-#if ITEMDETAILS_DIAG
     private static int _diagHits;
     private static int _diagMisses;
     private static float _diagAt;
@@ -753,7 +748,6 @@ internal static class WaterAdvice
         _diagMisses = 0;
         _diagAt = now + 2f;
     }
-#endif
 
     private delegate void PurifyAction(GameItem probe, GameItem source);
 
@@ -886,14 +880,13 @@ internal static class WaterAdvice
         if (_agentShell != null && !ProbeDestroyGuard.IsDestroyed(_agentShell)) return _agentShell;
         try
         {
-#if ITEMDETAILS_DIAG
-            var diagCreate = System.Diagnostics.Stopwatch.StartNew();
-#endif
+            var diagCreate = ModSettings.Debug ? System.Diagnostics.Stopwatch.StartNew() : null;
             _agentShell = ItemDirectory.CreateEmptyItem();
-#if ITEMDETAILS_DIAG
-            diagCreate.Stop();
-            _diagCloneCreateMs += diagCreate.Elapsed.TotalMilliseconds;
-#endif
+            if (diagCreate != null)
+            {
+                diagCreate.Stop();
+                _diagCloneCreateMs += diagCreate.Elapsed.TotalMilliseconds;
+            }
             return _agentShell;
         }
         catch (Exception ex)
@@ -1088,15 +1081,14 @@ internal static class WaterAdvice
             }
             catch { }
 
-#if ITEMDETAILS_DIAG
-            var diagFeature = System.Diagnostics.Stopwatch.StartNew();
-#endif
+            var diagFeature = ModSettings.Debug ? System.Diagnostics.Stopwatch.StartNew() : null;
             try { WaterFeatureHelper.InitWaterFeature(probe); }
             catch (Exception ex) { Log.Warn("WaterAdvice.InitFeature", ex); }
-#if ITEMDETAILS_DIAG
-            diagFeature.Stop();
-            _diagFeatureMs += diagFeature.Elapsed.TotalMilliseconds;
-#endif
+            if (diagFeature != null)
+            {
+                diagFeature.Stop();
+                _diagFeatureMs += diagFeature.Elapsed.TotalMilliseconds;
+            }
             return true;
         }
         catch (Exception ex)
@@ -1115,32 +1107,28 @@ internal static class WaterAdvice
             string id = source.identifier;
             if (string.IsNullOrEmpty(id)) return null;
 
-#if ITEMDETAILS_DIAG
-            var diagCreate = System.Diagnostics.Stopwatch.StartNew();
-#endif
+            var diagCreate = ModSettings.Debug ? System.Diagnostics.Stopwatch.StartNew() : null;
             copy = DirectoryMaster.Create<GameItem>(id);
-#if ITEMDETAILS_DIAG
-            diagCreate.Stop();
-            _diagCloneCreateMs += diagCreate.Elapsed.TotalMilliseconds;
-#endif
+            if (diagCreate != null)
+            {
+                diagCreate.Stop();
+                _diagCloneCreateMs += diagCreate.Elapsed.TotalMilliseconds;
+            }
             if (copy == null) return null;
 
-#if ITEMDETAILS_DIAG
-            var diagTags = System.Diagnostics.Stopwatch.StartNew();
-#endif
+            var diagTags = ModSettings.Debug ? System.Diagnostics.Stopwatch.StartNew() : null;
             var cloned = GameRead.DeepCloneTags(source.modifiedState);
-#if ITEMDETAILS_DIAG
-            diagTags.Stop();
-            _diagCloneTagsMs += diagTags.Elapsed.TotalMilliseconds;
-#endif
+            if (diagTags != null)
+            {
+                diagTags.Stop();
+                _diagCloneTagsMs += diagTags.Elapsed.TotalMilliseconds;
+            }
             if (cloned == null) { Log.Warn("WaterAdvice.Clone", "标签克隆失败，跳过"); copy.Destroy(); return null; }
 
             copy.modifiedState = cloned;
             copy.state = copy.modifiedState;
             copy.unitValue = source.unitValue;
-#if ITEMDETAILS_DIAG
-            _diagCloneCount++;
-#endif
+            if (ModSettings.Debug) _diagCloneCount++;
             return copy;
         }
         catch (Exception ex)

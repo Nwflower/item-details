@@ -356,3 +356,6 @@ luck.current,当前幸运：{0}
 luck.base,基础幸运：{0}
 luck.coin,随身硬币：{0}
 luck.liquid,{0}：{1}（剩余 {2} 天）
+config.section.debug,调试
+config.debug_log,调试日志
+config.debug_log.tip,把悬停分段耗时、缓存命中统计和诊断信息写入 Player.log。默认关闭且几乎无开销；仅在排查卡顿或模组冲突时开启，复现问题后分享日志。
