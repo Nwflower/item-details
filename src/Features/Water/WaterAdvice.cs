@@ -1201,5 +1201,7 @@ internal static class WaterWarmupPatch
         if (!LiquidGate.Enabled) return;
         try { WaterAdvice.PrewarmOwned(); }
         catch (Exception ex) { Log.Warn("WaterWarmup.AfterStart", ex); }
+        try { WaterColumns.Prewarm(); }
+        catch (Exception ex) { Log.Warn("WaterWarmup.Columns", ex); }
     }
 }

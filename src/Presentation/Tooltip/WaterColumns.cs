@@ -98,9 +98,9 @@ internal static class WaterColumns
             var go = new GameObject("ItemDetails_WaterMeasure", typeof(RectTransform), typeof(TextMeshProUGUI));
             UnityEngine.Object.DontDestroyOnLoad(go);
             var tmp = go.GetComponent<TextMeshProUGUI>();
-            tmp.font = PreferredFont()
-                       ?? UnityEngine.Object.FindObjectOfType<TMP_Text>()?.font
-                       ?? TMP_Settings.defaultFontAsset;
+            // 不用 FindObjectOfType 兜底：那是一次全场景对象扫描，会卡在首次悬停上（实测 water_tank 冷启动尖峰）。
+            // 先用默认字体把探针建起来；tooltip 字体一旦可知，Ensure 会 Rebind 纠正并丢掉旧字体的宽度缓存。
+            tmp.font = PreferredFont() ?? TMP_Settings.defaultFontAsset;
             tmp.fontSize = ProbeFontSize;
             tmp.enableWordWrapping = false;
             tmp.raycastTarget = false;
@@ -108,6 +108,13 @@ internal static class WaterColumns
             _probeFont = tmp.font;
         }
         catch (Exception ex) { Log.Warn("WaterColumns.Probe", ex); }
+    }
+
+    /// <summary>场景加载时预热测量探针与字宽度量路径，把冷启动成本挪出首次悬停。</summary>
+    internal static void Prewarm()
+    {
+        try { Ensure(); Measure("0000.0mL"); }
+        catch (Exception ex) { Log.Warn("WaterColumns.Prewarm", ex); }
     }
 
     private static void Rebind(TMP_FontAsset font)

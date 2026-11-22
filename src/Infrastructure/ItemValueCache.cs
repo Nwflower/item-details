@@ -8,13 +8,13 @@ namespace ItemDetails;
 /// 避免每次重建都对机器、模块、电池等嵌套物品树重复估值。
 ///
 /// 数值口径保持原版：withChild=true，事件与特性照常参与。短 TTL 覆盖连续重建，
-/// 小容量 LRU 覆盖几台机器之间来回切换；内容物或市场变化最迟 0.35 秒后刷新。
-/// 只在主线程使用，Mod 停用时清空，避免长期持有物品引用。
+/// LRU 覆盖几台机器之间来回切换以及整格物品的快速扫动（槽位太少会在扫动时反复驱逐、逐件重算）；
+/// 内容物或市场变化最迟 0.35 秒后刷新。只在主线程使用，Mod 停用时清空，避免长期持有物品引用。
 /// </summary>
 internal static class ItemValueCache
 {
     private const float CacheSeconds = 0.35f;
-    private const int MaxEntries = 8;
+    private const int MaxEntries = 32;
 
     internal readonly struct Snapshot
     {
