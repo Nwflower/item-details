@@ -247,6 +247,7 @@ purifier.estimate,预计今晚净化：{0}毫升
 purifier.tier,（{0} → {1}）
 purifier.label,净化
 purifier.rate,{0}mL/今晚
+purifier.after_tablet,次日投药：预计达到{0}{1}
 hydro.purify_rank,净化基因 {0} 级
 ras.purify_fish,{0} 条鱼吸收
 fridge.no_effect,，{0} 件无效果
@@ -349,7 +350,7 @@ exchange.unknown,回礼以夜间结算为准
 exchange.candidates,随机候选：{0}
 exchange.module_candidates,{0}（小概率：{1}）
 animal.genes_trait,性状
-animal.genes_expression,表达值
+animal.genes_expression,当前值（表达值）
 animal.genes_alleles,等位基因
 animal.genes_grade,评级
 luck.current,当前幸运：{0}

@@ -281,6 +281,10 @@ internal static class TooltipPipeline
             if (SelfLearningMachine.CaptureTraining(__instance, __0, cur) && ModSettings.ModuleEffects
                 && !TooltipSections.HasListeners)
                 return false;   // 有第三方读区块时保留这一行：它们只读规范文本，质量列里只有兜底的额外次数
+            // 拆解机 / 回收机：原版先于色块写出的产能/产率行，有对应色块行时折进第三列
+            if (ModSettings.ModuleEffects && !TooltipSections.HasListeners
+                && ModuleEffectAnnotation.CaptureFoldedStat(__instance, __0, cur))
+                return false;
             // 自学习强化机：说明讲的效率、质量、概率都已写进色块第三列，整段不再显示
             if (SelfLearningMachine.ShouldHideFlavor(__0, cur)) return false;
             // 模块的特殊效果（原版 CreateModuleEffectTooltip 在写）：名字行换成色块两列，说明行按物品描述的灰色小字

@@ -236,6 +236,10 @@ internal static class ThirdPartyProviders
         }
     }
 
+    /// <summary>该机器 ID 是否注册了显式第三方模组效果提供方（有则由其接管注释语义，不折叠原版行）。</summary>
+    internal static bool HasMachineProvider(GameItem? machine)
+        => machine != null && !string.IsNullOrEmpty(machine.identifier) && Machines.ContainsKey(machine.identifier!);
+
     /// <summary>返回 true 表示该 ID 有显式提供方，即使它本次选择不写注释。</summary>
     internal static bool TryMachineNote(GameItem machine, char stat, out string note)
     {

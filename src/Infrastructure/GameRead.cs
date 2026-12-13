@@ -151,6 +151,68 @@ internal static class GameRead
         try { return tag!.valueBool; } catch { return false; }
     }
 
+    /// <summary>
+    /// 只读求液体容器总体积（单位：parts，1 mL = 1000 parts）。
+    /// 不调用 <c>WaterHelper.GetTotalVolume</c>：1.0.0 及更早版本中它会经 GetTagReadonly 往真实物品写入缺失液体标签。
+    /// </summary>
+    internal static int LiquidTotalVolume(GameItem? it)
+    {
+        if (it == null) return 0;
+        try
+        {
+            int total = 0;
+            foreach (Liquid liquid in Liquid.Liquids)
+                total += TagInt(it, liquid.currentPart) ?? 0;
+            return total;
+        }
+        catch { return 0; }
+    }
+
+    internal static int LiquidTotalVolume(GameItem? it, IEnumerable<string> partKeys)
+    {
+        if (it == null || partKeys == null) return 0;
+        try
+        {
+            int total = 0;
+            foreach (string key in partKeys)
+                total += TagInt(it, key) ?? 0;
+            return total;
+        }
+        catch { return 0; }
+    }
+
+    /// <summary>
+    /// 只读判断液体容器是否为空（与原版 <c>WaterHelper.IsEmpty</c> 语义一致：非液体容器或所有成分 ≤ 0 视为已空）。
+    /// 不调用 <c>WaterHelper.IsEmpty</c>：1.0.0 及更早版本中它会经 GetTagReadonly 往真实物品写入缺失液体标签。
+    /// </summary>
+    internal static bool LiquidIsEmpty(GameItem? it)
+    {
+        if (it == null || !IsTag(it, "LIQUID_CONTAINER_TAG")) return true;
+        try
+        {
+            foreach (Liquid liquid in Liquid.Liquids)
+            {
+                if ((TagInt(it, liquid.currentPart) ?? 0) > 0) return false;
+            }
+            return true;
+        }
+        catch { return true; }
+    }
+
+    internal static bool LiquidIsEmpty(GameItem? it, IEnumerable<string> partKeys)
+    {
+        if (it == null || partKeys == null || !IsTag(it, "LIQUID_CONTAINER_TAG")) return true;
+        try
+        {
+            foreach (string key in partKeys)
+            {
+                if ((TagInt(it, key) ?? 0) > 0) return false;
+            }
+            return true;
+        }
+        catch { return true; }
+    }
+
     // ---------- 估价 ----------
 
     /// <summary>原版真实基础价值。仅对可鉴定物品（APPRAISAL_ITEM）有意义；普通物品通常返回 0。</summary>

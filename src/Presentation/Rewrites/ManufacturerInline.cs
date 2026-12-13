@@ -137,6 +137,8 @@ internal static class ManufacturerInline
             company = LocHelper.GetLocalizedClientName("name_georgio");
         else if (manufacturer == "harvey_bee")
             company = LocHelper.GetLocalizedOrDefault("ClientName", "corpo_name_harvey_bee", "M. Harvey Bee");
+        else if (manufacturer == "armada")
+            company = LocHelper.GetLocalizedOrDefault("ClientName", "corpo_name_armada", "Armada");
         else
             company = LocHelper.GetLocalizedClientName("corpo_name_" + manufacturer);
         company ??= "";

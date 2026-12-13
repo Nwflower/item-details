@@ -68,6 +68,8 @@ internal static class MachineInterior
         /// <summary>role 为 power 的面板存在与否、以及其中的电源物品。</summary>
         internal bool HasPowerPanel;
         internal GameItem? PowerSource;
+        /// <summary>供净水器预览次日投药的一片自有药片。</summary>
+        internal GameItem? WaterTablet;
         /// <summary>role 为 module 的面板里的模块；不列出，只给适配器汇总学习进度用。</summary>
         internal readonly List<GameItem> Modules = new();
         /// <summary>已被第二层汇总过的物品，通用列表不再重复。</summary>
@@ -153,8 +155,11 @@ internal static class MachineInterior
             // 槽位容器（过滤水壶这类）不在机器摘要里，只有清单或滤芯这两条路会读它。
             if (!ctx.IsMachine && !listing && !filters) return lines;
 
+            if (adapters && ctx.IsMachine && item.identifier == "water_purifier")
+                ctx.WaterTablet = PurifySources.OwnedWaterTablet();
             var all = AllItems(ctx);
             long state = StateHash(item, all);
+            if (ctx.WaterTablet is { } tablet) ItemValueFingerprint.Mix(ref state, SelfState(tablet));
             if (entry != null && now - entry.At <= CacheSeconds
                 && ContainerItemSignature.Matches(entry.Items, all) && entry.State == state)
             {
@@ -381,19 +386,32 @@ internal static class MachineInterior
             if (shown >= MaxLiquidLines) break;
             if (!GameRead.IsTag(it, "LIQUID_CONTAINER_TAG")) continue;
 
-            int cur = WaterHelper.GetCurrentCapacityML(it);
-            int max = WaterHelper.GetTotalCapacityML(it);
+            int curParts = GameRead.LiquidTotalVolume(it);
+            int maxParts = GameRead.TagInt(it, "LIQUID_CONTAINER_CAPACITY") ?? 0;
+            int cur = curParts / 1000;
+            int max = maxParts / 1000;
+            bool subMl = WaterLayout.IsSubMilliliter(maxParts);
             string state;
             int? measuredPurity = null;
-            if (cur <= 0)
+            if (subMl ? curParts <= 0 : cur <= 0)
             {
                 state = Loc.T("inner.liquid_empty", "empty");
             }
             else
             {
-                bool liters = ModSettings.ContainerUnits && Volume.UseLiters(max);
-                state = Loc.T("inner.liquid", "{0}/{1}{2}",
-                    Volume.Number(cur, liters, Loc.Culture), Volume.Number(max, liters, Loc.Culture), WaterInfo.VolumeUnit(liters));
+                if (subMl)
+                {
+                    state = Loc.T("inner.liquid", "{0}/{1}{2}",
+                        (curParts / 1000.0).ToString("0.00", Loc.Culture),
+                        (maxParts / 1000.0).ToString("0.00", Loc.Culture),
+                        WaterInfo.VolumeUnit(false));
+                }
+                else
+                {
+                    bool liters = ModSettings.ContainerUnits && Volume.UseLiters(max);
+                    state = Loc.T("inner.liquid", "{0}/{1}{2}",
+                        Volume.Number(cur, liters, Loc.Culture), Volume.Number(max, liters, Loc.Culture), WaterInfo.VolumeUnit(liters));
+                }
                 if (purity)
                 {
                     var r = WaterInfo.Analyze(it);

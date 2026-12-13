@@ -1,11 +1,12 @@
-#Requires -Version 7.4
+﻿#Requires -Version 7.4
 <#
 .SYNOPSIS
-  发布包必须同时通过两代模组扫描器。
+  发布包必须同时通过旧版 v3 回放与游戏自带扫描器（v4+），以及跨版本与性能静态守护。
 .DESCRIPTION
-  v3（100-Rev12 及更早）用 tests/ScannerV3Replay 的回放件，v4 用游戏目录自带的扫描器。
-  两版都要求：扫到方法、Refused 为假、Capabilities 与 HardFlags 为空；v4 另要求
-  Pending 与 DeprecatedCapabilities 为空。扫描对象是发布包里 manifest 声明的那份 DLL。
+  v3（100-Rev12 及更早）用 tests/ScannerV3Replay 的回放件，游戏自带扫描器读取实际 ModScanner.VERSION（1.0.0 为 v4，1.0.1.5 为 v5）。
+  两版都要求：扫到方法、Refused 为假、Capabilities 与 HardFlags 为空；v4+ 另要求
+  Pending 与 DeprecatedCapabilities 为空。
+  同时做两项静态守护：1) 禁止 1.0.1 专属类型字符串反射（保护 1.0.0 v4）；2) 禁止对夜间化学跳过优化的敏感目标打补丁（含 HarmonyPatch 特性与显式 PatchScope/Harmony.Patch）。
 #>
 param(
     [Parameter(Mandatory)][string]$GameDir,
@@ -44,20 +45,21 @@ $nativeAssembly = [System.Reflection.Assembly]::LoadFrom((Join-Path $managed 'As
 $nativeScanner = $nativeAssembly.GetType('ModScanner', $true)
 $nativeResult = $nativeAssembly.GetType('ModScanResult', $true)
 
-# v4 才有的两样：扫描结果里的 Pending 与 DeprecatedCapabilities（「下一版会拒」的预警）。
-# 用它们判别回放件与游戏扫描器的版本，比信任文件名可靠。
-# 不拿 ModScanner 的 dynamic-code 白名单当判据：安装版本里它可能被内联，取不到字段。
+# 区分回放件（v3）与游戏自带扫描器（v4+）：读 ModScanner.VERSION，不把 v5 误报成 v4。
 $replayLooksV4 = $null -ne $replayResult.GetField('Pending') -or
     $null -ne $replayResult.GetProperty('DeprecatedCapabilities')
-$nativeLooksV4 = $null -ne $nativeResult.GetField('Pending') -and
+$nativeVersionField = $nativeScanner.GetField('VERSION', [System.Reflection.BindingFlags]'Public,NonPublic,Static')
+$nativeVersion = if ($null -ne $nativeVersionField) { [int]$nativeVersionField.GetValue($null) } else { 0 }
+$nativeHasWarnings = $null -ne $nativeResult.GetField('Pending') -and
     $null -ne $nativeResult.GetProperty('DeprecatedCapabilities')
 if ($replayLooksV4) {
-    throw 'ScannerV3Replay 编出来的不是 v3（带 v4 的 Pending 或 DeprecatedCapabilities）。按 tests/ScannerV3Replay/README.md 重新导出源码。'
+    throw 'ScannerV3Replay 编出来的不是 v3（带 v4+ 的 Pending 或 DeprecatedCapabilities）。按 tests/ScannerV3Replay/README.md 重新导出源码。'
 }
-if (-not $nativeLooksV4) {
-    throw '游戏目录里的扫描器不是 v4（缺 Pending 或 DeprecatedCapabilities），本机结论不可用。'
+if ($nativeVersion -lt 4 -or -not $nativeHasWarnings) {
+    throw "游戏目录里的扫描器版本为 v$nativeVersion（需 ≥ v4 且带 Pending/DeprecatedCapabilities），本机结论不可用。"
 }
-Write-Output 'PASS 回放件是 scanner v3，游戏扫描器是 v4'
+$nativeLabel = "scanner v$nativeVersion"
+Write-Output "PASS 回放件是 scanner v3，游戏扫描器是 $nativeLabel"
 
 function Assert-CapabilityFree([string]$Label, $Scan, [switch]$V4) {
     if ($null -eq $Scan) { throw "$Label 没有返回扫描结果。" }
@@ -113,7 +115,100 @@ try {
         ForEach-Object BaseName)
     $arguments = [object[]]@($assemblies, $allowed, $folder, $false)
     Assert-CapabilityFree 'scanner v3' ($replayScanner.GetMethod('Scan').Invoke($null, $arguments))
-    Assert-CapabilityFree 'scanner v4' ($nativeScanner.GetMethod('Scan').Invoke($null, $arguments)) -V4
+    Assert-CapabilityFree $nativeLabel ($nativeScanner.GetMethod('Scan').Invoke($null, $arguments)) -V4
+
+    # 跨版本静态守护：
+    # 1) 1.0.1 才新增的游戏类型名不能经 Type.GetType/TypeByName 写进发布包，否则 1.0.0（scanner v4）会判成 reflection-external 拒载；
+    # 2) 不 patch 1.0.1.5 夜间化学跳过优化的敏感目标（ChemicalHelper、WaterHelper.IsEmpty/IsWet/GetTotalVolume、Liquid.GetCurrentPartFromId）。
+    $v101OnlyTypes = @(
+        'HackedKeycardHelper', 'DeconstructorHelper', 'RecyclerHelper',
+        'PipetteHelper', 'AmmoPressHelper', 'MachineAmmoPress',
+        'MachineDeconstructor', 'MachineRecycler', 'RuinedMachineHelper'
+    )
+    $chemicalPatchForbidden = @('IsEmpty', 'IsWet', 'GetTotalVolume')
+    $forbiddenHits = [System.Collections.Generic.List[string]]::new()
+    $allTypesQueue = [System.Collections.Generic.Queue[DseCecil.TypeDefinition]]::new()
+    foreach ($asmPath in $assemblies) {
+        $modDef = [DseCecil.ModuleDefinition]::ReadModule($asmPath)
+        try {
+            foreach ($topType in $modDef.Types) { $allTypesQueue.Enqueue($topType) }
+            while ($allTypesQueue.Count -gt 0) {
+                $type = $allTypesQueue.Dequeue()
+                foreach ($nested in $type.NestedTypes) { $allTypesQueue.Enqueue($nested) }
+                $patchHolders = @($type) + @($type.Methods)
+                foreach ($holder in $patchHolders) {
+                    foreach ($attr in $holder.CustomAttributes) {
+                        if ($attr.AttributeType.Name -ne 'HarmonyPatch') { continue }
+                        $targetTypeName = $null
+                        $targetMethodName = $null
+                        foreach ($arg in $attr.ConstructorArguments) {
+                            if ($arg.Value -is [DseCecil.TypeReference]) { $targetTypeName = $arg.Value.FullName }
+                            elseif ($arg.Value -is [string]) { $targetMethodName = $arg.Value }
+                        }
+                        if ($targetTypeName -eq 'ChemicalHelper' -or
+                            ($targetTypeName -eq 'WaterHelper' -and $targetMethodName -in $chemicalPatchForbidden) -or
+                            ($targetTypeName -eq 'Liquid' -and $targetMethodName -eq 'GetCurrentPartFromId')) {
+                            $forbiddenHits.Add("$($holder.FullName) 对 $targetTypeName.$targetMethodName 打了 HarmonyPatch（会关闭 1.0.1.5 夜间稳定容器跳过优化）")
+                        }
+                    }
+                }
+                foreach ($method in $type.Methods) {
+                    if (-not $method.HasBody) { continue }
+                    $ins = $method.Body.Instructions
+                    $callsPatch = $false
+                    $refsChemicalHelper = $false
+                    $refsWaterHelper = $false
+                    $refsLiquid = $false
+                    $methodStrings = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+                    for ($i = 0; $i -lt $ins.Count; $i++) {
+                        $op = $ins[$i].OpCode.Name
+                        if ($op -eq 'ldstr') {
+                            $str = [string]$ins[$i].Operand
+                            [void]$methodStrings.Add($str)
+                            foreach ($only101 in $v101OnlyTypes) {
+                                if ($str -eq $only101 -or $str.StartsWith("$only101,", [System.StringComparison]::Ordinal)) {
+                                    $forbiddenHits.Add("$($type.FullName).$($method.Name) 引用 1.0.1 专属类型字符串 '$str'")
+                                }
+                            }
+                        }
+                        elseif ($op -eq 'ldtoken' -and $ins[$i].Operand -is [DseCecil.TypeReference]) {
+                            $tokName = $ins[$i].Operand.FullName
+                            if ($tokName -eq 'ChemicalHelper') { $refsChemicalHelper = $true }
+                            elseif ($tokName -eq 'WaterHelper') { $refsWaterHelper = $true }
+                            elseif ($tokName -eq 'Liquid') { $refsLiquid = $true }
+                        }
+                        elseif (($op -eq 'call' -or $op -eq 'callvirt') -and $ins[$i].Operand -is [DseCecil.MethodReference]) {
+                            $callee = $ins[$i].Operand
+                            if ($callee.Name -eq 'Patch' -and
+                                ($callee.DeclaringType.Name -eq 'PatchScope' -or $callee.DeclaringType.Name -eq 'Harmony')) {
+                                $callsPatch = $true
+                            }
+                        }
+                    }
+                    if ($callsPatch) {
+                        if ($refsChemicalHelper) {
+                            $forbiddenHits.Add("$($type.FullName).$($method.Name) 显式 patch 了 ChemicalHelper（会关闭 1.0.1.5 夜间稳定容器跳过优化）")
+                        }
+                        if ($refsWaterHelper) {
+                            foreach ($wm in $chemicalPatchForbidden) {
+                                if ($methodStrings.Contains($wm)) {
+                                    $forbiddenHits.Add("$($type.FullName).$($method.Name) 显式 patch 了 WaterHelper.$wm（会关闭 1.0.1.5 夜间稳定容器跳过优化）")
+                                }
+                            }
+                        }
+                        if ($refsLiquid -and $methodStrings.Contains('GetCurrentPartFromId')) {
+                            $forbiddenHits.Add("$($type.FullName).$($method.Name) 显式 patch 了 Liquid.GetCurrentPartFromId（会关闭 1.0.1.5 夜间稳定容器跳过优化）")
+                        }
+                    }
+                }
+            }
+        }
+        finally { $modDef.Dispose() }
+    }
+    if ($forbiddenHits.Count -gt 0) {
+        throw ("跨版本与性能守护未通过：" + ($forbiddenHits -join '；'))
+    }
+    Write-Output 'PASS 跨版本类型守护与夜间化学优化守护（无 1.0.1 专属类型反射字符串，无敏感 HarmonyPatch）'
 }
 finally {
     Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue

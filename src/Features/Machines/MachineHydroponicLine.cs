@@ -61,7 +61,7 @@ internal static class MachineHydroponicLine
             if (!item.IsTag("HYDROPONIC_MACHINE_TAG")) return true;
 
             // 只有工作状态进行单行合并改写；就绪状态保留原版显示
-            if (!string.Equals(MachineProgressHelper.GetMachineState(item), "STATE_WORKING", StringComparison.Ordinal))
+            if (!string.Equals(GameRead.TagString(item, "MACHINE_STATE_TAG"), "STATE_WORKING", StringComparison.Ordinal))
             {
                 return true;
             }
@@ -96,11 +96,12 @@ internal static class MachineHydroponicLine
         if (!ModSettings.TooltipFormatting || !ModSettings.Machines || item == null) return false;
         bool hydro = item.IsTag("HYDROPONIC_MACHINE_TAG");
         if (!hydro && !(compact && IsDefaultProgressMachine(item))) return false;
-        if (!string.Equals(MachineProgressHelper.GetMachineState(item), "STATE_WORKING", StringComparison.Ordinal))
+        if (!string.Equals(GameRead.TagString(item, "MACHINE_STATE_TAG"), "STATE_WORKING", StringComparison.Ordinal))
             return false;
 
-        var (cur, target) = MachineProgressHelper.GetProgress(item);
-        int speed = item.GetTagReadonly("CURRENT_PROCESSING_SPEED_TAG")?.GetInt() ?? 0;
+        int cur = GameRead.TagInt(item, "MACHINE_PROGRESS_CURRENT_TAG") ?? 0;
+        int target = GameRead.TagInt(item, "MACHINE_PROGRESS_TARGET_TAG") ?? 0;
+        int speed = GameRead.TagInt(item, "CURRENT_PROCESSING_SPEED_TAG") ?? 0;
 
         // 只有水培机有用水限制；其它进度型机器只看供电
         int waterDays = hydro ? GetWaterDays(item) : -1;

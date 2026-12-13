@@ -247,6 +247,7 @@ purifier.estimate,Retrait estimé cette nuit : {0} ml
 purifier.tier," ({0} → {1})"
 purifier.label,Purification
 purifier.rate,{0}mL/cette nuit
+purifier.after_tablet,Comprimé le lendemain : devrait atteindre {0} {1}
 hydro.purify_rank,Gène purificateur niv. {0}
 ras.purify_fish,{0} {0|poisson|poissons} absorbant
 fridge.no_effect,", {0} sans effet"
@@ -349,7 +350,7 @@ exchange.unknown,Récompense déterminée lors de l’échange
 exchange.candidates,Tirage parmi : {0}
 exchange.module_candidates,{0} (rare : {1})
 animal.genes_trait,Caractère
-animal.genes_expression,Expression
+animal.genes_expression,Actuel (expression)
 animal.genes_alleles,Allèles
 animal.genes_grade,Note
 luck.current,Chance actuelle : {0}

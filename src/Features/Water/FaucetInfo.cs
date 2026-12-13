@@ -24,6 +24,18 @@ internal static class FaucetInfo
 {
     private const string FaucetId = "faucet";
     private const int SampleParts = 1_000_000;   // 1 L 的样本，只取比例
+    // 1.0.1 新增的水龙头切换判定：通过已有类型 WaterHelper 按名绑定，在旧版返回 null 并自动回退。
+    private static readonly Func<bool>? IsGutterflowSelected = BindIsGutterflow();
+
+    private static Func<bool>? BindIsGutterflow()
+    {
+        try
+        {
+            var m = AccessTools.Method(typeof(WaterHelper), "IsFaucetOnGutterflow", Type.EmptyTypes);
+            return m == null ? null : (Func<bool>?)Delegate.CreateDelegate(typeof(Func<bool>), m, throwOnBindFailure: false);
+        }
+        catch { return null; }
+    }
 
     internal static bool IsFaucet(GameItem? item)
     {
@@ -60,13 +72,23 @@ internal static class FaucetInfo
         catch (Exception ex) { Log.Warn("FaucetInfo.HasTooltip", ex); }
     }
 
-    /// <summary>当前龙头的出水纯度（万分比）；两种龙头都没解锁为 0。顺序与原版一致：锈水先于沟流。</summary>
+    /// <summary>当前龙头的出水纯度（万分比）；两种龙头都没解锁为 0。1.0.1+ 遵循原版水龙头切换开关，旧版沿用锈水优先。</summary>
     internal static int TapPurity()
     {
         var station = StoreStation.Instance;
         if (station == null || PlayerStore.Instance == null) return 0;
-        if (NetworkUpgrade.GetUpgradeById("RUSTWATER_TAP").IsUnlocked()) return station.todayRustwaterPurity;
-        if (NetworkUpgrade.GetUpgradeById("GUTTERFLOW_TAP").IsUnlocked()) return station.todayGutterflowPurity;
+        if (IsGutterflowSelected != null)
+        {
+            try
+            {
+                if (IsGutterflowSelected()) return station.todayGutterflowPurity;
+                return NetworkUpgrade.GetUpgradeById("RUSTWATER_TAP")?.IsUnlocked() == true
+                    ? station.todayRustwaterPurity : 0;
+            }
+            catch { }
+        }
+        if (NetworkUpgrade.GetUpgradeById("RUSTWATER_TAP")?.IsUnlocked() == true) return station.todayRustwaterPurity;
+        if (NetworkUpgrade.GetUpgradeById("GUTTERFLOW_TAP")?.IsUnlocked() == true) return station.todayGutterflowPurity;
         return 0;
     }
 

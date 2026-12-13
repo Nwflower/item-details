@@ -324,8 +324,33 @@ internal static class MachineBatteryInfo
         catch { return 0; }
     }
 
+    // 100-Rev15+ 反应堆「工业电力」节点对充能器和能量阵列等同于商用电力；
+    // ReactorHelper 在 1.0.0 已存在，按名绑定可选委托，旧版返回 null 时退回原版商用电力判断。
+    private static readonly Func<bool>? ReactorPowerDoubled = BindReactorPowerDoubled();
+
+    private static Func<bool>? BindReactorPowerDoubled()
+    {
+        try
+        {
+            var m = AccessTools.Method(typeof(ReactorHelper), "IsPowerOutputDoubled", Type.EmptyTypes);
+            return m == null ? null : (Func<bool>?)Delegate.CreateDelegate(typeof(Func<bool>), m, throwOnBindFailure: false);
+        }
+        catch { return null; }
+    }
+
+    /// <summary>充能器与能量阵列的输出是否翻倍（商业用电或反应堆「工业电力」节点）。</summary>
+    internal static bool IsPowerOutputDoubled()
+    {
+        try { if (NetworkUpgrade.IsCommercialPowerUnlocked()) return true; } catch { }
+        if (ReactorPowerDoubled != null)
+        {
+            try { if (ReactorPowerDoubled()) return true; } catch { }
+        }
+        return false;
+    }
+
     /// <summary>
-    /// 相邻能量阵列今晚充入的公共口径：商店通电、非停电事件，每座 2 点（商业用电 4 点），
+    /// 相邻能量阵列今晚充入的公共口径：商店通电、非停电事件，每座 2 点（商业用电或反应堆工业电力 4 点），
     /// 多座加总后按电池上限截断；读不到任何前提时返回 0。机器与散放电池共用——
     /// 散放电池由 CreatePowerBlock 直接 ChargeBattery，不经 RechargeMachineBattery，
     /// 但通电/停电/费率/相邻判定完全相同。调用方先排除一次性电池、电流转换器与超科技电池。
@@ -338,7 +363,7 @@ internal static class MachineBatteryInfo
             if (PlayerStore.Instance == null || !PlayerStore.Instance.isPowerOn) return 0;
             var events = StoreStation.Instance?.storeEventManager;
             if (events != null && events.IsBlackoutEventActive() && events.IsPlayerAffectedByBlackout()) return 0;
-            int rate = NetworkUpgrade.IsCommercialPowerUnlocked() ? 4 : 2;
+            int rate = IsPowerOutputDoubled() ? 4 : 2;
             int total = 0;
             foreach (var adj in item.FindAdjacentType<GameItem>())
                 if (adj != null && adj.identifier == "powerblock") total += rate;

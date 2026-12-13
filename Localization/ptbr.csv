@@ -247,6 +247,7 @@ purifier.estimate,"Remoção estimada esta noite: {0} ml"
 purifier.tier," ({0} → {1})"
 purifier.label,Purificação
 purifier.rate,{0}mL/esta noite
+purifier.after_tablet,Pastilha no dia seguinte: previsão de {0} {1}
 hydro.purify_rank,Gene purificador nv. {0}
 ras.purify_fish,{0} {0|peixe|peixes} absorvendo
 fridge.no_effect,", {0} sem efeito"
@@ -349,7 +350,7 @@ exchange.unknown,Recompensa definida na liquidação
 exchange.candidates,Sorteio entre: {0}
 exchange.module_candidates,{0}; raro: {1}
 animal.genes_trait,Traço
-animal.genes_expression,Expressão
+animal.genes_expression,Atual (expressão)
 animal.genes_alleles,Alelos
 animal.genes_grade,Grau
 luck.current,Sorte atual: {0}

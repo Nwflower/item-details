@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
 using HarmonyLib;
+using UnityEngine;
 using Palette = RenderHandler.ColorPalette;
 
 namespace ItemDetails;
@@ -28,7 +29,7 @@ internal static class AnimalGenes
     private static readonly double GradeA = 0.5 - Math.Sqrt(0.30 / 2);
     private static readonly double GradeB = Math.Sqrt(0.40 / 2) - 0.5;
 
-    // 第 0 项繁殖力的即时状态由原版另外显示，这里额外列出它的遗传值，画在表格最后一行；
+    // 第 0 项繁殖力取实际配种值，画在表格最后一行；
     // 其余六项是原版的顺序，转译器按它们匹配原版指令。
     private static readonly (string Key, string Id, string Fallback)[] Traits =
     {
@@ -127,7 +128,7 @@ internal static class AnimalGenes
             var owned = AnimalGeneRecords.Owned(species);
             bool goldMax = owned.Count >= MinOwnedForGold;
 
-            var rows = new (string Label, string Value,
+            var rows = new (string Label, (string Current, string Parenthetical, Palette Color) Value,
                 (string Text, Palette Color, char Grade) A, (string Text, Palette Color, char Grade) B)[Traits.Length];
             for (int i = 0; i < Traits.Length; i++)
             {
@@ -139,7 +140,14 @@ internal static class AnimalGenes
                     return false;
 
                 float expression = GeneticHelper.GetExpressedValue(item, id);
-                if (!float.IsFinite(expression)) return false;
+                bool fertility = id == HusbandryHelper.ANIMAL_FERTILITY_TAG;
+                float current = CurrentValue(item, id, expression, fertility);
+                if (!float.IsFinite(expression) || !float.IsFinite(current)) return false;
+                string unit = fertility ? "%" : "";
+                string expressed = Loc.IsChinese
+                    ? $"（{Number(expression)}{unit}）"
+                    : $" ({Number(expression)}{unit})";
+                var values = (Number(current) + unit, expressed, CurrentColor(item, id, current, expression));
                 bool higher = !HusbandryHelper.StatHigherIsBetter.TryGetValue(id, out bool direction) || direction;
                 Palette colorA = StatColor(id, a, baseline);
                 Palette colorB = StatColor(id, b, baseline);
@@ -149,7 +157,7 @@ internal static class AnimalGenes
                     if (b == best) colorB = Gold;
                 }
                 // 繁殖力置底：其余六项保持原版顺序在前
-                rows[i == 0 ? Traits.Length - 1 : i - 1] = (TraitLabel(key, fallback), Number(expression) + (i == 0 ? "%" : ""),
+                rows[i == 0 ? Traits.Length - 1 : i - 1] = (TraitLabel(key, fallback), values,
                     (Number(a), colorA, Grade(a, baseline, higher)),
                     (Number(b), colorB, Grade(b, baseline, higher)));
             }
@@ -165,11 +173,11 @@ internal static class AnimalGenes
     }
 
     private static void Write(RichTextBuilder builder, GameItem item,
-        (string Label, string Value,
+        (string Label, (string Current, string Parenthetical, Palette Color) Value,
             (string Text, Palette Color, char Grade) A, (string Text, Palette Color, char Grade) B)[] rows)
     {
         string label = Loc.T("animal.genes_trait", "Trait");
-        string value = Loc.T("animal.genes_expression", "Expression");
+        string value = Loc.T("animal.genes_expression", "Current (Expression)");
         string alleles = Loc.T("animal.genes_alleles", "Alleles");
         string grade = Loc.T("animal.genes_grade", "Grade");
         float labelWidth = WaterColumns.TextEm(label);
@@ -182,10 +190,11 @@ internal static class AnimalGenes
         {
             string pair = row.A.Text + AlleleSeparator + row.B.Text;
             labelWidth = Math.Max(labelWidth, WaterColumns.TextEm(row.Label));
-            valueWidth = Math.Max(valueWidth, WaterColumns.TextEm(row.Value));
+            valueWidth = Math.Max(valueWidth, WaterColumns.TextEm(row.Value.Current) + WaterColumns.TextEm(row.Value.Parenthetical));
             alleleWidth = Math.Max(alleleWidth, WaterColumns.TextEm(pair));
             labelChars = Math.Max(labelChars, ProgressBarStyle.VisibleLength(row.Label));
-            valueChars = Math.Max(valueChars, row.Value.Length);
+            valueChars = Math.Max(valueChars, ProgressBarStyle.VisibleLength(row.Value.Current)
+                + ProgressBarStyle.VisibleLength(row.Value.Parenthetical));
             alleleChars = Math.Max(alleleChars, pair.Length);
         }
         const float gap = 0.7f;
@@ -206,7 +215,9 @@ internal static class AnimalGenes
         {
             string pair = row.A.Text + AlleleSeparator + row.B.Text;
             output.Add(row.Label, Palette.LightCyan);
-            Column(row.Value, valueEnd - WaterColumns.TextEm(row.Value), Palette.LightCyan);
+            float statWidth = WaterColumns.TextEm(row.Value.Current) + WaterColumns.TextEm(row.Value.Parenthetical);
+            Column(row.Value.Current, valueEnd - statWidth, row.Value.Color);
+            output.Add(row.Value.Parenthetical, Palette.LightCyan);
             Column(row.A.Text, alleleEnd - WaterColumns.TextEm(pair), row.A.Color);
             output.Add(AlleleSeparator, Palette.DarkCyan);
             output.Add(row.B.Text, row.B.Color);
@@ -219,6 +230,33 @@ internal static class AnimalGenes
 
         void Column(string text, float position, Palette color)
             => output.AddRendered("　" + text, color, ModuleEffectAnnotation.Pos(position) + text);
+    }
+
+    private static float CurrentValue(GameItem item, string id, float expression, bool fertility)
+    {
+        if (fertility && GameRead.TryPeekTag(item, HusbandryHelper.ANIMAL_CURRENT_FERTILITY_TAG, out var stored))
+            return stored!.valueFloat;
+
+        // 与 GetCurrentStat 的公式一致；直接读字典，避免原版 GetTagReadonly 补写缺失的标签。
+        float flat = GameRead.TryPeekTag(item, id + GeneticHelper.BONUS_SUFFIX, out var bonus) ? bonus!.valueFloat : 0f;
+        float percent = GameRead.TryPeekTag(item, id + GeneticHelper.BONUS_PERCENT_SUFFIX, out var rate) ? rate!.valueFloat : 0f;
+        return (expression + flat) * (1f + percent);
+    }
+
+    private static Palette CurrentColor(GameItem item, string id, float current, float expression)
+    {
+        // 原版繁殖力行比较四舍五入后的百分数，以物品保存的基础繁殖力为参照。
+        if (id == HusbandryHelper.ANIMAL_FERTILITY_TAG)
+        {
+            float baseline = GameRead.TryPeekTag(item, id, out var stored) ? stored!.valueFloat : expression;
+            if (Mathf.RoundToInt(current) == Mathf.RoundToInt(baseline)) return Palette.LightCyan;
+            return current > baseline ? Palette.Green : Palette.LightRed;
+        }
+
+        // 原版 AddStatLine 仅在差异超过表达值的千分之一时变色。
+        if (Mathf.Abs(current - expression) <= expression * 0.001f) return Palette.LightCyan;
+        if (!HusbandryHelper.StatHigherIsBetter.TryGetValue(id, out bool higher)) return Palette.LightPurple;
+        return (current > expression) == higher ? Palette.Green : Palette.LightRed;
     }
 
     private static bool TryAllele(GameItem item, string key, out float value)

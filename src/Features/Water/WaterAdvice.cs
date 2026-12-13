@@ -782,6 +782,13 @@ internal static class WaterAdvice
     /// </summary>
     internal static (int RemovedParts, int PurityAfter) SimulateMachineRemoval(GameItem machine, GameItem container)
     {
+        var (removed, purity, _) = SimulateMachineRemoval(machine, container, null);
+        return (removed, purity);
+    }
+
+    internal static (int RemovedParts, int PurityAfter, int? PurityAfterTablet) SimulateMachineRemoval(
+        GameItem machine, GameItem container, GameItem? tablet)
+    {
         _job = null;   // 共用探针壳：进行中的分片任务让路
         try
         {
@@ -789,16 +796,28 @@ internal static class WaterAdvice
             var machineShell = GetShell(SourceShells, machine);
             if (waterProbe == null || machineShell == null
                 || !ResetProbe(waterProbe, container) || !ResetSource(machineShell, machine))
-                return (-1, 0);
+                return (-1, 0, null);
 
             int removed = MachinePurifier.PurifyContainer(machineShell, waterProbe);
             int purityAfter = SafePurity(waterProbe);
-            return purityAfter >= 0 ? (removed, purityAfter) : (-1, 0);
+            if (purityAfter < 0) return (-1, 0, null);
+            int? purityAfterTablet = null;
+            if (tablet != null)
+            {
+                // 沿用今晚净化后的成分；只溶一次，Dissolve 内部会复制药片。
+                try
+                {
+                    int result = Dissolve(tablet, waterProbe) ? SafePurity(waterProbe) : -1;
+                    if (result >= 0) purityAfterTablet = result;
+                }
+                catch (Exception ex) { Log.Warn("WaterAdvice.PurifierTablet", ex); }
+            }
+            return (removed, purityAfter, purityAfterTablet);
         }
         catch (Exception ex)
         {
             Log.Warn("WaterAdvice.SimulateMachineRemoval", ex);
-            return (-1, 0);
+            return (-1, 0, null);
         }
     }
 
@@ -843,7 +862,7 @@ internal static class WaterAdvice
     /// DissolveInto 末尾会 Destroy 化学剂：有 <see cref="ProbeDestroyGuard"/> 时用共享空白壳并挡住这次销毁；
     /// 没有补丁或壳被第三方销毁过，退回每次克隆一份、用完清理。
     /// </summary>
-    private static void Dissolve(GameItem agent, GameItem probe)
+    private static bool Dissolve(GameItem agent, GameItem probe)
     {
         var shell = GetAgentShell();
         if (shell != null && ResetSource(shell, agent))
@@ -857,17 +876,18 @@ internal static class WaterAdvice
                 Log.Warn("WaterAdvice.ChemShell", "化学剂空白壳在溶解后不可用，改为逐次克隆");
             }
             ChemicalHelper.HandleTemperatureReaction(probe);
-            return;
+            return true;
         }
 
         var dissolved = CloneItem(agent);
-        if (dissolved == null) return;
+        if (dissolved == null) return false;
         try
         {
             ChemicalHelper.DissolveInto(dissolved, probe);
             ChemicalHelper.HandleTemperatureReaction(probe);
         }
         finally { try { dissolved.Destroy(); } catch { } }
+        return true;
     }
 
     /// <summary>
@@ -945,7 +965,7 @@ internal static class WaterAdvice
         if (!ResetProbe(probe, container) || !FillTrialWater(probe)) return null;
         int before = SafePurity(probe);
         if (before < 0) return null;
-        try { Dissolve(agent, probe); }
+        try { if (!Dissolve(agent, probe)) return null; }
         catch (Exception ex)
         {
             Log.Warn("WaterAdvice.Trial." + agent.identifier, ex);

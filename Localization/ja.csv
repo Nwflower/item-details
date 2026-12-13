@@ -247,6 +247,7 @@ purifier.estimate,今夜の浄化予定量：{0}ml
 purifier.tier,（{0} → {1}）
 purifier.label,浄化
 purifier.rate,{0}mL/今夜
+purifier.after_tablet,翌日投薬：{0}の{1}に達する見込み
 hydro.purify_rank,浄化遺伝子 Lv.{0}
 ras.purify_fish,魚{0}匹が吸収
 fridge.no_effect,、効果なし {0} 個
@@ -349,7 +350,7 @@ exchange.unknown,交換時に報酬が確定
 exchange.candidates,候補からランダム：{0}
 exchange.module_candidates,{0}（低確率：{1}）
 animal.genes_trait,形質
-animal.genes_expression,発現値
+animal.genes_expression,現在値 (発現値)
 animal.genes_alleles,対立遺伝子
 animal.genes_grade,評価
 luck.current,現在の幸運：{0}

@@ -247,6 +247,7 @@ purifier.estimate,"Rimozione stimata stanotte: {0} ml"
 purifier.tier," ({0} → {1})"
 purifier.label,Purificazione
 purifier.rate,{0}mL/stanotte
+purifier.after_tablet,Compressa il giorno dopo: stima {0} {1}
 hydro.purify_rank,Gene purificante liv. {0}
 ras.purify_fish,{0} {0|pesce assorbe|pesci assorbono}
 fridge.no_effect,", {0} senza effetto"
@@ -349,7 +350,7 @@ exchange.unknown,Ricompensa determinata al momento dello scambio
 exchange.candidates,A caso tra: {0}
 exchange.module_candidates,{0}; raro: {1}
 animal.genes_trait,Tratto
-animal.genes_expression,Espressione
+animal.genes_expression,Attuale (espressione)
 animal.genes_alleles,Alleli
 animal.genes_grade,Grado
 luck.current,Fortuna attuale: {0}

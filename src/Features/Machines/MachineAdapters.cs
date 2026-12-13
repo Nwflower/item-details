@@ -102,8 +102,7 @@ internal static class MachineAdapters
         var panel = ctx.FindPanel("batteries");
         if (panel == null || panel.Items.Count == 0) return;
 
-        int rate = 3;
-        try { rate = NetworkUpgrade.IsCommercialPowerUnlocked() ? 6 : 3; } catch { }
+        int rate = MachineBatteryInfo.IsPowerOutputDoubled() ? 6 : 3;
         bool powered = false;
         try { powered = PlayerStore.Instance != null && PlayerStore.Instance.isPowerOn; } catch { }
 
@@ -234,7 +233,7 @@ internal static class MachineAdapters
         var seed = ctx.FindPanel("seed")?.Items is { Count: > 0 } s ? s[0] : null;
         var water = ctx.FindPanel("water")?.Items is { Count: > 0 } w ? w[0] : null;
         if (seed == null || water == null || !GameRead.IsTag(water, "LIQUID_CONTAINER_TAG")) return;
-        if (WaterHelper.IsEmpty(water)) return;
+        if (GameRead.LiquidIsEmpty(water)) return;
 
         int rank;
         try { rank = PlantGeneticsHelper.GetTraitRank(seed, PurifyingTrait); }
@@ -261,7 +260,7 @@ internal static class MachineAdapters
             water = MachineRAS.GetWaterSlot(ctx.Machine)?.childItem;
             var tank = MachineRAS.GetTankGrid(ctx.Machine);
             if (water == null || tank == null || !GameRead.IsTag(water, "LIQUID_CONTAINER_TAG")) return;
-            if (WaterHelper.IsEmpty(water)) return;
+            if (GameRead.LiquidIsEmpty(water)) return;
             foreach (var f in tank.childItems)
             {
                 if (f == null || !AquacultureHelper.IsFish(f) || AquacultureHelper.IsDead(f)) continue;
@@ -381,7 +380,7 @@ internal static class MachineAdapters
         if (tank == null || tank.Items.Count == 0) return;
         var water = tank.Items[0];
         if (!GameRead.IsTag(water, "LIQUID_CONTAINER_TAG")) return;
-        if (WaterHelper.IsEmpty(water)) return;
+        if (GameRead.LiquidIsEmpty(water)) return;
 
         // "今晚"预测以有电为前提；断电时保留原版的暂停提示，不显示无法兑现的净化量。
         if (ctx.HasPowerPanel && !CanPower(ctx))
@@ -393,7 +392,8 @@ internal static class MachineAdapters
         // 不对真实容器调用 WaterHelper.GetWaterPurity：该方法会插入缺失标签。
         int purityBefore = WaterAdvice.SafePurity(water);
         if (purityBefore < 0) return;
-        var (parts, purityAfter) = WaterAdvice.SimulateMachineRemoval(ctx.Machine, water);
+        var (parts, purityAfter, purityAfterTablet) =
+            WaterAdvice.SimulateMachineRemoval(ctx.Machine, water, ctx.WaterTablet);
         if (parts < 0 || purityAfter < 0) return;
 
         string text = Loc.T("purifier.estimate", "Estimated removal tonight: {0} ml", WaterInfo.Ml(parts));
@@ -403,6 +403,12 @@ internal static class MachineAdapters
                 Loc.T("purifier.rate", "{0}mL/tonight", WaterInfo.Ml(parts)),
                 TierPair(purityBefore, purityAfter) ?? Pct(purityBefore) + " → " + Pct(purityAfter), Info)
             .WithData("purification", (parts, purityBefore, purityAfter)));
+        if (purityAfterTablet is int afterTablet)
+        {
+            string tier = WaterFeatureHelper.GetWaterDisplayName(afterTablet) ?? "";
+            string forecast = Loc.T("purifier.after_tablet", "Next-day dose: expected to reach {0} {1}", Pct(afterTablet), tier);
+            lines.Add(new TooltipLine(forecast.TrimEnd(), Info).WithData("purityAfterTablet", afterTablet));
+        }
     }
 
     /// <summary>纯度（万分比）写成「96.37%」。</summary>

@@ -27,6 +27,8 @@ namespace ItemDetails;
 /// </summary>
 internal static class PurifySources
 {
+    internal const string WaterTabletId = "water_tablet";
+
     internal sealed class Report
     {
         /// <summary>可用滤芯（按 identifier 去重）。</summary>
@@ -59,7 +61,7 @@ internal static class PurifySources
     {
         ["water_purifier"] = Kind.Machine,             // MachinePurifier.PurifyContainer
         ["portable_water_purifier"] = Kind.Portable,   // WaterHelper.PurifyToBaseWater
-        ["water_tablet"] = Kind.Chem,                  // ChemicalHelper.DissolveInto（含氯）
+        [WaterTabletId] = Kind.Chem,                   // ChemicalHelper.DissolveInto（含氯）
     };
 
     /// <summary>嗅探结论：null 表示已判定不是净化手段。</summary>
@@ -79,6 +81,21 @@ internal static class PurifySources
     private static readonly float CacheSeconds = 2f;
     private static Report? _cached;
     private static float _cachedAt = float.MinValue;
+
+    internal static GameItem? OwnedWaterTablet()
+    {
+        try
+        {
+            return OwnedInventorySnapshot.Get()?.Find(item => item?.identifier == WaterTabletId
+                && GameRead.TagEnabled(item, "IS_OWNED_TAG")
+                && !ProbeDestroyGuard.IsDestroyed(item));
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("PurifySources.OwnedWaterTablet", ex);
+            return null;
+        }
+    }
 
     internal static Report Scan()
     {

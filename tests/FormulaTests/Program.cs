@@ -427,6 +427,10 @@ CheckText("体积 mL", WaterLayout.VolumeText(1_961_400, false, inv), "1961.4");
 CheckText("体积 L", WaterLayout.VolumeText(19_720_100, true, inv), "19.72");
 CheckText("容器容量 mL", WaterLayout.Capacity(20000, 20000, false, inv), "20000/20000mL");
 CheckText("容器容量 L", WaterLayout.Capacity(20000, 20000, true, inv), "20/20L");
+CheckText("亚毫升移液枪 50/100µL", WaterLayout.CapacityFromParts(50, 100, false, inv), "0.05/0.10mL");
+CheckText("亚毫升移液枪 空 0/50µL", WaterLayout.CapacityFromParts(0, 50, false, inv), "0.00/0.05mL");
+CheckText("1mL 边界走整数 mL", WaterLayout.CapacityFromParts(1000, 1000, false, inv), "1/1mL");
+CheckText("大容器走升", WaterLayout.CapacityFromParts(4_000_000, 5_000_000, true, inv), "4/5L");
 // 1% 折叠阈值：整数比较，0.999% 仍算低于阈值
 CheckFold("正好 1% 不折", 1000, 100000, false);
 CheckFold("0.99% 折", 990, 100000, true);

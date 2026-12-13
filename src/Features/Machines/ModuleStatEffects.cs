@@ -209,6 +209,9 @@ internal static class ModuleStatEffects
         // 冶炼预览是机器状态，不是仅在质量百分比行存在时才显示的质量模组注释。
         ["furnace"] = new(),
         ["desequencer"] = new(),
+        // 1.0.1 拆解机与回收机：效率走通用耗电模型，性能/质量由 MachineStatFold 复用原版行（不反射 1.0.1 专属类型）。
+        ["deconstructor"] = new(),
+        ["recycler"] = new(),
         ["moisture_farm"] = new()
         {
             Performance = MachineMoistureFarm.GetOutputVolume,
@@ -583,7 +586,7 @@ internal static class ModuleStatEffects
         var tank = MachineInterior.ReadContext(machine)?.FindPanel("container");
         if (tank == null || tank.Items.Count == 0) return null;
         var water = tank.Items[0];
-        return GameRead.IsTag(water, "LIQUID_CONTAINER_TAG") && !WaterHelper.IsEmpty(water) ? water : null;
+        return GameRead.IsTag(water, "LIQUID_CONTAINER_TAG") && !GameRead.LiquidIsEmpty(water) ? water : null;
     }
 
     /// <summary>今晚能净化多少取决于容器里的水，水变了要重算；其他机器不产生额外开销。</summary>

@@ -60,6 +60,9 @@ internal static class WaterLayout
             : (parts / 1000.0).ToString("0.0", culture);
     }
 
+    /// <summary>容量不足 1 mL（如 50/100 µL 移液枪）：整数 mL 除法会截成 0，需按小数 mL 显示。</summary>
+    internal static bool IsSubMilliliter(int capacityParts) => capacityParts > 0 && capacityParts < 1000;
+
     /// <summary>容器行的体积段：`2000/2000mL`（紧凑写法，给进度条留宽度）。</summary>
     internal static string Capacity(int currentMl, int capacityMl, bool liters, IFormatProvider? culture = null)
     {
@@ -67,6 +70,16 @@ internal static class WaterLayout
         string unit = liters ? LiterUnit : MilliliterUnit;
         return Volume.Number(currentMl, liters, culture) + "/"
              + Volume.Number(capacityMl, liters, culture) + unit;
+    }
+
+    /// <summary>按微升（parts）格式化容器体积段：容量不足 1 mL 时写两位小数（如 `0.05/0.10mL`），其余沿用整数 mL/L。</summary>
+    internal static string CapacityFromParts(int currentParts, int capacityParts, bool liters, IFormatProvider? culture = null)
+    {
+        culture ??= CultureInfo.InvariantCulture;
+        if (IsSubMilliliter(capacityParts))
+            return (currentParts / 1000.0).ToString("0.00", culture) + "/"
+                 + (capacityParts / 1000.0).ToString("0.00", culture) + MilliliterUnit;
+        return Capacity(currentParts / 1000, capacityParts / 1000, liters, culture);
     }
 
     /// <summary>

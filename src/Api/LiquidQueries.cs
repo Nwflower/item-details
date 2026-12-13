@@ -61,16 +61,19 @@ internal static class LiquidQueries
         foreach (var active in raw.Actives)
             components.Add((active.Id, active.Name, active.Parts, "active"));
 
+        int capacity = raw.Solid ? 0 : Math.Max(0, GameRead.TagInt(item, "LIQUID_CONTAINER_CAPACITY") ?? 0);
+        // 50 µL 绝对下限面向 ≥1 mL 容器（两位小数下约 0.00%）；亚毫升容器（如 50/100 µL 移液枪）只按占比阈值过滤。
+        bool subMlContainer = !raw.Solid && WaterLayout.IsSubMilliliter(capacity);
+
         int hidden = 0;
         foreach (var part in raw.Impurities)
         {
-            if (part.Parts < WaterInfo.MinVisibleParts || part.Parts * 100.0 / raw.TotalParts < 0.005)
+            if ((!subMlContainer && part.Parts < WaterInfo.MinVisibleParts) || part.Parts * 100.0 / raw.TotalParts < 0.005)
                 hidden++;
             else
                 components.Add((part.Id, part.Name, part.Parts, "other"));
         }
         components.Sort((a, b) => b.Microliters.CompareTo(a.Microliters));
-        int capacity = raw.Solid ? 0 : Math.Max(0, GameRead.TagInt(item, "LIQUID_CONTAINER_CAPACITY") ?? 0);
         return new LiquidAnalysis((raw.TotalParts, capacity, raw.Solid, raw.Tier, raw.Label, hidden,
             components.AsReadOnly(), (raw.LethalDose, raw.Toxic, raw.Euphoria, raw.Synaprest, raw.Contraceptive, DescribeEffects(raw))));
     }

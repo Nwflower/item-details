@@ -322,17 +322,17 @@ internal static class WaterColumns
         AdviceWidths? advice = null)
     {
         int totalMl = analysis.TotalMicroliters / 1000;
-        int capacityMl = analysis.CapacityMicroliters / 1000;
-        bool liters = ModSettings.ContainerUnits && Volume.UseLiters(totalMl);
+        bool subMl = WaterLayout.IsSubMilliliter(analysis.CapacityMicroliters);
+        bool liters = !subMl && ModSettings.ContainerUnits && Volume.UseLiters(totalMl);
         float ratio = analysis.CapacityMicroliters > 0
             ? Math.Min(1f, (float)analysis.TotalMicroliters / analysis.CapacityMicroliters) : 0f;
 
         var comps = Components(analysis, waterMismatch: true);
         var plan = WaterTable.Build(Pairs(comps), analysis.TotalMicroliters, expanded: true,
-            "", VolumeOf, Loc.Culture, optimizedPercent: ModSettings.ContainerUnits);
+            "", subMl ? SubMilliliterVolumeOf : VolumeOf, Loc.Culture, optimizedPercent: ModSettings.ContainerUnits);
         visible?.AddRange(plan.Rows);
 
-        string tail = " " + WaterLayout.Capacity(totalMl, capacityMl, liters, Loc.Culture)
+        string tail = " " + WaterLayout.CapacityFromParts(analysis.TotalMicroliters, analysis.CapacityMicroliters, liters, Loc.Culture)
                     + (analysis.Tier.Length > 0 ? " " + analysis.Tier : "");
 
         // 表头与原版液体容器同一顺序：先条，后容量与档位。条长 6，原版 10 格加上文字会折行。
@@ -484,4 +484,8 @@ internal static class WaterColumns
     /// <summary>成分用量永远用 mL（玩家习惯，也方便横向比较）；「液体单位优化」开启时按有效数字取位。</summary>
     private static string VolumeOf(int parts)
         => WaterLayout.AmountText(parts, Loc.Culture, ModSettings.ContainerUnits) + WaterLayout.MilliliterUnit;
+
+    /// <summary>容量不足 1 mL 的容器（如移液枪）始终保留微升精度，避免 50 µL 进位成 0.1mL 与表头 0.05mL 矛盾。</summary>
+    private static string SubMilliliterVolumeOf(int parts)
+        => WaterLayout.AmountText(parts, Loc.Culture, optimized: true) + WaterLayout.MilliliterUnit;
 }

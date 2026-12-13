@@ -68,9 +68,9 @@ internal static class ModuleItemRows
             AddStat(rows, "mech_module_stat_efficiency", item, "EFFICIENCY", baseLabel, col2);
             AddStat(rows, "mech_module_stat_quality", item, "QUALITY", baseLabel, col2);
 
-            if (item.IsTag("ADDITIONAL_EFFECT_STRING"))
+            if (GameRead.IsTag(item, "ADDITIONAL_EFFECT_STRING"))
             {
-                string raw = item.GetTagReadonly("ADDITIONAL_EFFECT_STRING").GetString() ?? "";
+                string raw = GameRead.TagString(item, "ADDITIONAL_EFFECT_STRING") ?? "";
                 string bulleted = LocHelper.BulletLines(raw);
                 var plain = (raw ?? "").Replace("\r\n", "\n").Split('\n');
                 var canon = (bulleted ?? "").Replace("\r\n", "\n").Split('\n');
@@ -91,8 +91,8 @@ internal static class ModuleItemRows
             var effects = new List<(string Name, string Description)>();
             foreach (string tag in new[] { "MODULE_EFFECT1_TAG", "MODULE_EFFECT2_TAG" })
             {
-                if (!item.IsTag(tag)) continue;
-                string id = item.GetTagReadonly(tag).GetString();
+                if (!GameRead.IsTag(item, tag)) continue;
+                string? id = GameRead.TagString(item, tag);
                 if (id != null && ModuleEffectHelper.moduleEffects.TryGetValue(id, out var effect))
                     effects.Add((effect.displayName, effect.description));
             }
@@ -135,8 +135,8 @@ internal static class ModuleItemRows
 
     private static void AddStat(List<Row> rows, string key, GameItem item, string stat, string baseLabel, float col2)
     {
-        int b = item.GetTagReadonly("BONUS_PERCENTAGE_" + stat + "_INT").GetInt();
-        int t = item.GetTagReadonly("TEMP_PERCENTAGE_" + stat + "_INT").GetInt();
+        int b = GameRead.TagInt(item, "BONUS_PERCENTAGE_" + stat + "_INT") ?? 0;
+        int t = GameRead.TagInt(item, "TEMP_PERCENTAGE_" + stat + "_INT") ?? 0;
         if (b == 0 && t == 0) return;
 
         string name = LocHelper.GetLocalizedMechanic(key) ?? "";

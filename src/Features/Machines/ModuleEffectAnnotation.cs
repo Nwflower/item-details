@@ -37,6 +37,10 @@ internal static class ModuleEffectAnnotation
         return core.Length >= 8 && flavor!.Trim().StartsWith(core, StringComparison.Ordinal);
     }
 
+    /// <summary>拆解机/回收机：在原版模块色块之前捕获产能/产率行，由 <see cref="TryApply"/> 折进第三列。</summary>
+    internal static bool CaptureFoldedStat(RichTextBuilder builder, string text, GameItem? item)
+        => MachineStatFold.Capture(builder, text, item);
+
     /// <summary>命中「加成行」时自己写完整行并返回 true（调用方丢弃原行）。</summary>
     internal static bool TryApply(ref string text, RichTextBuilder builder,
         RenderHandler.ColorPalette color, GameItem? item)
@@ -78,6 +82,12 @@ internal static class ModuleEffectAnnotation
                 var ctx = MachineInterior.ReadContext(item);
                 string? preview = ctx == null ? null : FurnaceQuality.Note(ctx, out furnace, FurnaceQuality.Part.Gain);
                 if (!string.IsNullOrEmpty(preview)) note = preview!;
+            }
+            // 拆解机 / 回收机：原版先写出的产能/产率行折进性能/质量第三列；若同时已有其它批注则合并而不吞掉原版行
+            if ((kind == 'p' || kind == 'q')
+                && MachineStatFold.Take(builder, item, kind) is { Length: > 0 } folded)
+            {
+                note = note.Length == 0 ? folded : note + " · " + folded;
             }
 
             // 原行照旧，注释用灰色；这里自己收行，所以调用方不要再走原 AddLine

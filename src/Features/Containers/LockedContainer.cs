@@ -21,9 +21,9 @@ internal static class LockedContainer
                 return cw == null || cw.isLocked;
             }
 
-            if (item.IsTag("LOCKED_CONTAINER_TAG"))
-                return item.IsTag("LOCK_STATUS")
-                    && item.GetTagReadonly("LOCK_STATUS").GetBool();
+            if (GameRead.IsTag(item, "LOCKED_CONTAINER_TAG"))
+                return GameRead.IsTag(item, "LOCK_STATUS")
+                    && GameRead.TagBool(item, "LOCK_STATUS");
         }
         catch { }
         return false;

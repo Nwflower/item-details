@@ -247,6 +247,7 @@ purifier.estimate,"Ожидаемое удаление этой ночью: {0} 
 purifier.tier," ({0} → {1})"
 purifier.label,Очистка
 purifier.rate,{0} мл/сегодня ночью
+purifier.after_tablet,Таблетка на следующий день: ожидается {0} {1}
 hydro.purify_rank,Ген очистки ур. {0}
 ras.purify_fish,{0} {0|рыба поглощает|рыбы поглощают|рыб поглощают}
 fridge.no_effect,", без эффекта: {0}"
@@ -349,7 +350,7 @@ exchange.unknown,Награда определяется при обмене
 exchange.candidates,Случайно из: {0}
 exchange.module_candidates,{0}; редко: {1}
 animal.genes_trait,Признак
-animal.genes_expression,Экспрессия
+animal.genes_expression,Текущее (экспрессия)
 animal.genes_alleles,Аллели
 animal.genes_grade,Оценка
 luck.current,Текущая удача: {0}
