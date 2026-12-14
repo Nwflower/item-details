@@ -144,13 +144,14 @@ internal static class AnimalGenes
                 float current = CurrentValue(item, id, fertility);
                 if (!float.IsFinite(expression) || !float.IsFinite(current)) return false;
                 string unit = fertility ? "%" : "";
-                bool sameAsExpression = Mathf.Approximately(current, expression);
-                string expressed = sameAsExpression
+                string currentText = Number(current) + unit;
+                string expressionText = Number(expression) + unit;
+                string expressed = currentText == expressionText
                     ? string.Empty
                     : Loc.IsChinese
-                        ? $"（{Number(expression)}{unit}）"
-                        : $" ({Number(expression)}{unit})";
-                var values = (Number(current) + unit, expressed, CurrentColor(item, id, current, expression));
+                        ? $"（{expressionText}）"
+                        : $" ({expressionText})";
+                var values = (currentText, expressed, CurrentColor(item, id, current, expression));
                 bool higher = !HusbandryHelper.StatHigherIsBetter.TryGetValue(id, out bool direction) || direction;
                 Palette colorA = StatColor(id, a, baseline);
                 Palette colorB = StatColor(id, b, baseline);
