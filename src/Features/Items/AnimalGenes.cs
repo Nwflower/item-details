@@ -141,12 +141,15 @@ internal static class AnimalGenes
 
                 float expression = GeneticHelper.GetExpressedValue(item, id);
                 bool fertility = id == HusbandryHelper.ANIMAL_FERTILITY_TAG;
-                float current = CurrentValue(item, id, expression, fertility);
+                float current = CurrentValue(item, id, fertility);
                 if (!float.IsFinite(expression) || !float.IsFinite(current)) return false;
                 string unit = fertility ? "%" : "";
-                string expressed = Loc.IsChinese
-                    ? $"（{Number(expression)}{unit}）"
-                    : $" ({Number(expression)}{unit})";
+                bool sameAsExpression = Mathf.Approximately(current, expression);
+                string expressed = sameAsExpression
+                    ? string.Empty
+                    : Loc.IsChinese
+                        ? $"（{Number(expression)}{unit}）"
+                        : $" ({Number(expression)}{unit})";
                 var values = (Number(current) + unit, expressed, CurrentColor(item, id, current, expression));
                 bool higher = !HusbandryHelper.StatHigherIsBetter.TryGetValue(id, out bool direction) || direction;
                 Palette colorA = StatColor(id, a, baseline);
@@ -232,15 +235,12 @@ internal static class AnimalGenes
             => output.AddRendered("　" + text, color, ModuleEffectAnnotation.Pos(position) + text);
     }
 
-    private static float CurrentValue(GameItem item, string id, float expression, bool fertility)
+    private static float CurrentValue(GameItem item, string id, bool fertility)
     {
         if (fertility && GameRead.TryPeekTag(item, HusbandryHelper.ANIMAL_CURRENT_FERTILITY_TAG, out var stored))
             return stored!.valueFloat;
 
-        // 与 GetCurrentStat 的公式一致；直接读字典，避免原版 GetTagReadonly 补写缺失的标签。
-        float flat = GameRead.TryPeekTag(item, id + GeneticHelper.BONUS_SUFFIX, out var bonus) ? bonus!.valueFloat : 0f;
-        float percent = GameRead.TryPeekTag(item, id + GeneticHelper.BONUS_PERCENT_SUFFIX, out var rate) ? rate!.valueFloat : 0f;
-        return (expression + flat) * (1f + percent);
+        return GeneticHelper.GetCurrentStat(item, id);
     }
 
     private static Palette CurrentColor(GameItem item, string id, float current, float expression)
