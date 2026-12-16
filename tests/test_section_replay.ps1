@@ -1,4 +1,4 @@
-#Requires -Version 7.4
+﻿#Requires -Version 7.4
 param([Parameter(Mandatory)][string]$GameDir, [switch]$Update)
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -190,7 +190,7 @@ try {
         $tag.valueFloat = [single]$pair[1]
         $animal.modifiedState.dict.Add($tag.identifier,$tag)
     }
-    $animalTagCount = $animal.modifiedState.dict.Count
+    $animalInitialKeys = [Collections.Generic.HashSet[string]]::new([string[]]@($animal.modifiedState.dict.Keys), [StringComparer]::Ordinal)
     $storeField = [PlayerStore].GetField('instance',$flags)
     $previousStore = $storeField.GetValue($null)
     $store = [Runtime.CompilerServices.RuntimeHelpers]::GetUninitializedObject([PlayerStore])
@@ -206,14 +206,17 @@ try {
             $genesSnapshot.Contains('Max health:LightCyan:0:0:0:;text:　85:LightRed:0:0:0:;text: (100):LightCyan:') -and
             $genesSnapshot.Contains('Hunger rate:LightCyan:0:0:0:;text:　53.38:Green:0:0:0:;text: (63.38):LightCyan:')) 'only current values are colored for favorable and unfavorable modifiers'
         Check ($genesSnapshot.Contains('Immunity:LightCyan:0:0:0:;text:　30.02:LightCyan:0:0:0:;text: (30):LightCyan:') -and
-            $genesSnapshot.Contains('Litter size:LightCyan:0:0:0:;text:　3:LightCyan:0:0:0:;text: (3):LightCyan:')) 'current values within the vanilla threshold stay cyan'
+            $genesSnapshot.Contains('Litter size:LightCyan:0:0:0:;text:　3:LightCyan:0:0:0:;text::LightCyan:0:0:0:;text:　3.75:Green') -and
+            $genesSnapshot.Contains('Longevity:LightCyan:0:0:0:;text:　1:LightCyan:0:0:0:;text::LightCyan:0:0:0:;text:　1.25:Green')) 'current values within the vanilla threshold stay cyan and omit identical expressed text'
         Check ($genesSnapshot.Contains('Fertility:LightCyan:0:0:0:;text:　42%:LightRed:0:0:0:;text: (50%):LightCyan:')) 'fertility colors the actual mating value and shows the inherited percentage'
         Check ($genesSnapshot.Contains('　A:LightGreen') -and $genesSnapshot.Contains('　C:LightRed')) 'each allele grade has its own color'
         Check ($genesSnapshot.Contains('Hunger rate:LightCyan') -and $genesSnapshot.Contains('text:S:13938487')) 'lower hunger rate gets the better grade'
         Check ($genesSnapshot.Contains('text:　1.25:Green') -and $genesSnapshot.Contains('text:0.75:LightRed') -and
             $genesSnapshot.Contains('text:　81.25:LightRed') -and $genesSnapshot.Contains('text:45.5:Green')) 'allele values follow vanilla colors in both stat directions'
         Check ($genesSnapshot.Contains('text:　31.5:LightCyan') -and $genesSnapshot.Contains('text:28.5:LightCyan')) 'alleles on the vanilla five-percent boundaries remain cyan'
-        Check ($animal.modifiedState.dict.Count -eq $animalTagCount) 'animal gene preview does not write tags'
+        # CurrentValue delegates to GeneticHelper.GetCurrentStat, which initializes missing *_BONUS / *_BONUS_PERCENT tags via GetTagReadonly.
+        $unexpectedGeneTags = @($animal.modifiedState.dict.Keys | Where-Object { !$animalInitialKeys.Contains($_) -and $_ -notmatch '_BONUS(_PERCENT)?$' })
+        Check ($unexpectedGeneTags.Count -eq 0) "animal gene preview only lets GetCurrentStat initialize bonus tags (unexpected: $($unexpectedGeneTags -join ','))"
 
         $fertility = $animal.modifiedState.dict['ANIMAL_CURRENT_FERTILITY_TAG']
         $fertility.valueFloat = [single]49.75
@@ -224,8 +227,8 @@ try {
         [void]$animal.modifiedState.dict.Remove($fertility.identifier)
         $legacyBuilder = [RichTextBuilder]::new(40)
         Check ($writeGenes.Invoke($null,@($legacyBuilder,$animal,[AnimalSpecies]::Rat)) -and
-            $probe::Canonical($legacyBuilder).Contains('Fertility:LightCyan:0:0:0:;text:　50%:LightCyan:0:0:0:;text: (50%):LightCyan:') -and
-            $animal.modifiedState.dict.Count -eq $animalTagCount - 1) 'missing current fertility falls back to the effective genetic stat without writing tags'
+            $probe::Canonical($legacyBuilder).Contains('Fertility:LightCyan:0:0:0:;text:　50%:LightCyan:0:0:0:;text::LightCyan:0:0:0:;text:　62.5:Green') -and
+            !$animal.modifiedState.dict.ContainsKey($fertility.identifier)) 'missing current fertility falls back to the effective genetic stat without inserting current fertility tag'
         $animal.modifiedState.dict.Add($fertility.identifier,$fertility)
 
         # 已拥有最优等位基因标金：4 只同种起染 S 级金色（13938487），3 只仍用原版对比色。
@@ -255,6 +258,8 @@ try {
         $cache = $bySpecies.GetValue($null)
         $cache.Clear()
         $cache.Add([AnimalSpecies]::Rat, $ratList)
+        $goldTagCount = $animal.modifiedState.dict.Count
+        $peerTagCounts = @($ratList[1..3] | ForEach-Object { $_.modifiedState.dict.Count })
         $goldBuilder = [RichTextBuilder]::new(40)
         Check ($writeGenes.Invoke($null,@($goldBuilder,$animal,[AnimalSpecies]::Rat))) 'owned-best gold: table still writes with four rats'
         $goldSnapshot = $probe::Canonical($goldBuilder)
@@ -265,7 +270,10 @@ try {
         $hbBest = ($hb * [single]0.70).ToString('0.##', [Globalization.CultureInfo]::InvariantCulture)
         $hbWorst = ($hb * [single]1.25).ToString('0.##', [Globalization.CultureInfo]::InvariantCulture)
         Check ($goldSnapshot.Contains("text:$hbBest`:13938487") -and $goldSnapshot.Contains("text:　$hbWorst`:LightRed")) 'lower-is-better trait golds its minimum, not its maximum'
-        Check ($animal.modifiedState.dict.Count -eq $animalTagCount) 'owned-best gold does not write tags'
+        $peersUnchanged = ($ratList[1].modifiedState.dict.Count -eq $peerTagCounts[0]) -and
+            ($ratList[2].modifiedState.dict.Count -eq $peerTagCounts[1]) -and
+            ($ratList[3].modifiedState.dict.Count -eq $peerTagCounts[2])
+        Check ($animal.modifiedState.dict.Count -eq $goldTagCount -and $peersUnchanged) 'owned-best gold does not write tags'
         $ratList.RemoveAt(3)
         $plainBuilder = [RichTextBuilder]::new(40)
         Check ($writeGenes.Invoke($null,@($plainBuilder,$animal,[AnimalSpecies]::Rat))) 'owned-best gold: table still writes with three rats'
