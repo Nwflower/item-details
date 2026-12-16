@@ -104,21 +104,18 @@ internal static partial class SelfTest
         ok = false;
         GameItem? machine = null;
         GameItem? container = null;
-        GameItem? tablet = null;
         try
         {
             machine = TryCreate("water_purifier");
             container = TryCreate("water_tank");
-            tablet = TryCreate(PurifySources.WaterTabletId);
-            if (machine == null || container == null || tablet == null) return "machine sim isolation: 无法创建样本";
+            if (machine == null || container == null) return "machine sim isolation: 无法创建样本";
 
-            // 净水器达到纯度上限时仍有少量微生物，药片会继续净化。
-            container.ModifyTag(Liquid.GetCurrentPartFromId("water"), st => st.Enable().SetInt(970000));
-            container.ModifyTag(Liquid.GetCurrentPartFromId("microbe"), st => st.Enable().SetInt(30000));
+            // 一杯脏水：900ml 水 + 100ml 重金属
+            container.ModifyTag(Liquid.GetCurrentPartFromId("water"), st => st.Enable().SetInt(900000));
+            container.ModifyTag(Liquid.GetCurrentPartFromId("heavy_metal"), st => st.Enable().SetInt(100000));
 
             var before = TagSnapshot(machine);
             var beforeTank = TagSnapshot(container);
-            var beforeTablet = TagSnapshot(tablet);
             int purityBefore = WaterAdvice.SafePurity(container);
 
             // 容器用探针，避免测量本身改动样本
@@ -137,8 +134,7 @@ internal static partial class SelfTest
             finally { try { probe.Destroy(); } catch { } }
 
             // 预测接口同样要求全程隔离：返回值要能拿到，且机器与容器都不能被改写。
-            var (predicted, purityAfter, noDose) = WaterAdvice.SimulateMachineRemoval(machine, container, null);
-            var (sameRemoval, samePurity, afterTablet) = WaterAdvice.SimulateMachineRemoval(machine, container, tablet);
+            var (predicted, purityAfter) = WaterAdvice.SimulateMachineRemoval(machine, container);
 
             var after = TagSnapshot(machine);
             int changed = 0;
@@ -148,13 +144,11 @@ internal static partial class SelfTest
             foreach (var kv in after) if (!before.ContainsKey(kv.Key)) added++;
 
             bool tankUnchanged = TagSnapshotUnchanged(beforeTank, container);
-            bool tabletUnchanged = TagSnapshotUnchanged(beforeTablet, tablet) && !ProbeDestroyGuard.IsDestroyed(tablet);
-            ok = changed == 0 && added == 0 && predicted > 0 && purityAfter > purityBefore
-                && noDose == null && sameRemoval == predicted && samePurity == purityAfter && afterTablet == WaterInfo.PurityFull
-                && tankUnchanged && tabletUnchanged;
+            ok = changed == 0 && added == 0 && predicted > 0
+                && purityAfter > purityBefore
+                && tankUnchanged;
             return $"machine sim isolation: changed={changed} added={added} predicted={predicted} " +
-                   $"purity {purityBefore}->{purityAfter}->{afterTablet} noDose={noDose == null} " +
-                   $"tankUnchanged={tankUnchanged} tabletUnchanged={tabletUnchanged}";
+                   $"purity {purityBefore}->{purityAfter} tankUnchanged={tankUnchanged} (期望 0/0/>0/增/true)";
         }
         catch (Exception ex)
         {
@@ -164,7 +158,6 @@ internal static partial class SelfTest
         {
             if (machine != null) { try { machine.Destroy(); } catch { } }
             if (container != null) { try { container.Destroy(); } catch { } }
-            if (tablet != null) { try { tablet.Destroy(); } catch { } }
         }
     }
 

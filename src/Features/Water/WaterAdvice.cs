@@ -782,13 +782,6 @@ internal static class WaterAdvice
     /// </summary>
     internal static (int RemovedParts, int PurityAfter) SimulateMachineRemoval(GameItem machine, GameItem container)
     {
-        var (removed, purity, _) = SimulateMachineRemoval(machine, container, null);
-        return (removed, purity);
-    }
-
-    internal static (int RemovedParts, int PurityAfter, int? PurityAfterTablet) SimulateMachineRemoval(
-        GameItem machine, GameItem container, GameItem? tablet)
-    {
         _job = null;   // 共用探针壳：进行中的分片任务让路
         try
         {
@@ -796,28 +789,16 @@ internal static class WaterAdvice
             var machineShell = GetShell(SourceShells, machine);
             if (waterProbe == null || machineShell == null
                 || !ResetProbe(waterProbe, container) || !ResetSource(machineShell, machine))
-                return (-1, 0, null);
+                return (-1, 0);
 
             int removed = MachinePurifier.PurifyContainer(machineShell, waterProbe);
             int purityAfter = SafePurity(waterProbe);
-            if (purityAfter < 0) return (-1, 0, null);
-            int? purityAfterTablet = null;
-            if (tablet != null)
-            {
-                // 沿用今晚净化后的成分；只溶一次，Dissolve 内部会复制药片。
-                try
-                {
-                    int result = Dissolve(tablet, waterProbe) ? SafePurity(waterProbe) : -1;
-                    if (result >= 0) purityAfterTablet = result;
-                }
-                catch (Exception ex) { Log.Warn("WaterAdvice.PurifierTablet", ex); }
-            }
-            return (removed, purityAfter, purityAfterTablet);
+            return purityAfter >= 0 ? (removed, purityAfter) : (-1, 0);
         }
         catch (Exception ex)
         {
             Log.Warn("WaterAdvice.SimulateMachineRemoval", ex);
-            return (-1, 0, null);
+            return (-1, 0);
         }
     }
 

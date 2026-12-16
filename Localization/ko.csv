@@ -247,7 +247,6 @@ purifier.estimate,오늘 밤 예상 정화: {0}ml
 purifier.tier," ({0} → {1})"
 purifier.label,정화
 purifier.rate,{0}mL/오늘 밤
-purifier.after_tablet,다음 날 정화제 투입: {0} {1} 예상
 hydro.purify_rank,정화 유전자 {0}단계
 ras.purify_fish,물고기 {0}마리 흡수
 fridge.no_effect,", 효과 없음 {0}개"

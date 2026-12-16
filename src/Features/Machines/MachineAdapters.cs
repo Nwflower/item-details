@@ -392,8 +392,7 @@ internal static class MachineAdapters
         // 不对真实容器调用 WaterHelper.GetWaterPurity：该方法会插入缺失标签。
         int purityBefore = WaterAdvice.SafePurity(water);
         if (purityBefore < 0) return;
-        var (parts, purityAfter, purityAfterTablet) =
-            WaterAdvice.SimulateMachineRemoval(ctx.Machine, water, ctx.WaterTablet);
+        var (parts, purityAfter) = WaterAdvice.SimulateMachineRemoval(ctx.Machine, water);
         if (parts < 0 || purityAfter < 0) return;
 
         string text = Loc.T("purifier.estimate", "Estimated removal tonight: {0} ml", WaterInfo.Ml(parts));
@@ -403,12 +402,6 @@ internal static class MachineAdapters
                 Loc.T("purifier.rate", "{0}mL/tonight", WaterInfo.Ml(parts)),
                 TierPair(purityBefore, purityAfter) ?? Pct(purityBefore) + " → " + Pct(purityAfter), Info)
             .WithData("purification", (parts, purityBefore, purityAfter)));
-        if (purityAfterTablet is int afterTablet)
-        {
-            string tier = WaterFeatureHelper.GetWaterDisplayName(afterTablet) ?? "";
-            string forecast = Loc.T("purifier.after_tablet", "Next-day dose: expected to reach {0} {1}", Pct(afterTablet), tier);
-            lines.Add(new TooltipLine(forecast.TrimEnd(), Info).WithData("purityAfterTablet", afterTablet));
-        }
     }
 
     /// <summary>纯度（万分比）写成「96.37%」。</summary>

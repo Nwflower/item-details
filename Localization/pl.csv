@@ -247,7 +247,6 @@ purifier.estimate,"Szacowane usunięcie tej nocy: {0} ml"
 purifier.tier," ({0} → {1})"
 purifier.label,Oczyszczanie
 purifier.rate,{0}mL/dziś w nocy
-purifier.after_tablet,Tabletka następnego dnia: przewidywane {0} {1}
 hydro.purify_rank,Gen oczyszczania poz. {0}
 ras.purify_fish,{0} {0|ryba pochłania|ryby pochłaniają|ryb pochłania}
 fridge.no_effect,", bez efektu: {0}"

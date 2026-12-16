@@ -247,7 +247,6 @@ purifier.estimate,Geschätzte Reinigung heute Nacht: {0} ml
 purifier.tier," ({0} → {1})"
 purifier.label,Reinigung
 purifier.rate,{0}mL/heute Nacht
-purifier.after_tablet,Tablette am Folgetag: voraussichtlich {0} {1}
 hydro.purify_rank,Reinigungs-Gen Stufe {0}
 ras.purify_fish,{0} {0|Fisch nimmt|Fische nehmen} auf
 fridge.no_effect,", {0} ohne Wirkung"

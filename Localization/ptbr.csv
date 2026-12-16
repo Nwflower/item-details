@@ -247,7 +247,6 @@ purifier.estimate,"Remoção estimada esta noite: {0} ml"
 purifier.tier," ({0} → {1})"
 purifier.label,Purificação
 purifier.rate,{0}mL/esta noite
-purifier.after_tablet,Pastilha no dia seguinte: previsão de {0} {1}
 hydro.purify_rank,Gene purificador nv. {0}
 ras.purify_fish,{0} {0|peixe|peixes} absorvendo
 fridge.no_effect,", {0} sem efeito"

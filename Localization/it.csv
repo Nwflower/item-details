@@ -247,7 +247,6 @@ purifier.estimate,"Rimozione stimata stanotte: {0} ml"
 purifier.tier," ({0} → {1})"
 purifier.label,Purificazione
 purifier.rate,{0}mL/stanotte
-purifier.after_tablet,Compressa il giorno dopo: stima {0} {1}
 hydro.purify_rank,Gene purificante liv. {0}
 ras.purify_fish,{0} {0|pesce assorbe|pesci assorbono}
 fridge.no_effect,", {0} senza effetto"

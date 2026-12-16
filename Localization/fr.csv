@@ -247,7 +247,6 @@ purifier.estimate,Retrait estimé cette nuit : {0} ml
 purifier.tier," ({0} → {1})"
 purifier.label,Purification
 purifier.rate,{0}mL/cette nuit
-purifier.after_tablet,Comprimé le lendemain : devrait atteindre {0} {1}
 hydro.purify_rank,Gène purificateur niv. {0}
 ras.purify_fish,{0} {0|poisson|poissons} absorbant
 fridge.no_effect,", {0} sans effet"

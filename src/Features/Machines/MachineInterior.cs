@@ -68,8 +68,6 @@ internal static class MachineInterior
         /// <summary>role 为 power 的面板存在与否、以及其中的电源物品。</summary>
         internal bool HasPowerPanel;
         internal GameItem? PowerSource;
-        /// <summary>供净水器预览次日投药的一片自有药片。</summary>
-        internal GameItem? WaterTablet;
         /// <summary>role 为 module 的面板里的模块；不列出，只给适配器汇总学习进度用。</summary>
         internal readonly List<GameItem> Modules = new();
         /// <summary>已被第二层汇总过的物品，通用列表不再重复。</summary>
@@ -155,11 +153,8 @@ internal static class MachineInterior
             // 槽位容器（过滤水壶这类）不在机器摘要里，只有清单或滤芯这两条路会读它。
             if (!ctx.IsMachine && !listing && !filters) return lines;
 
-            if (adapters && ctx.IsMachine && item.identifier == "water_purifier")
-                ctx.WaterTablet = PurifySources.OwnedWaterTablet();
             var all = AllItems(ctx);
             long state = StateHash(item, all);
-            if (ctx.WaterTablet is { } tablet) ItemValueFingerprint.Mix(ref state, SelfState(tablet));
             if (entry != null && now - entry.At <= CacheSeconds
                 && ContainerItemSignature.Matches(entry.Items, all) && entry.State == state)
             {
